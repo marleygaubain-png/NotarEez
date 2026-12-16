@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <radialGradient id="navyBg" cx="38%" cy="30%" r="72%">
+      <stop offset="0%" stop-color="#1D2738" />
+      <stop offset="65%" stop-color="#11161F" />
+      <stop offset="100%" stop-color="#090C12" />
+    </radialGradient>
+    <linearGradient id="goldBevel" x1="12%" y1="8%" x2="88%" y2="92%">
+      <stop offset="0%" stop-color="#FFF2CC" />
+      <stop offset="30%" stop-color="#E7C87E" />
+      <stop offset="62%" stop-color="#C8A45D" />
+      <stop offset="100%" stop-color="#7A5C26" />
+    </linearGradient>
+    <linearGradient id="goldText" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFF5D6" />
+      <stop offset="48%" stop-color="#EAD196" />
+      <stop offset="100%" stop-color="#B89143" />
+    </linearGradient>
+  </defs>
+  <!-- Outer 3D Gold Medallion Rim -->
+  <circle cx="32" cy="32" r="30.5" fill="url(#goldBevel)" />
+  <!-- Deep Midnight Notary Ink Face -->
+  <circle cx="32" cy="32" r="26.5" fill="url(#navyBg)" />
+  <!-- Art Deco Inner Filigree Ring -->
+  <circle cx="32" cy="32" r="23.5" fill="none" stroke="url(#goldBevel)" stroke-width="1.2" stroke-opacity="0.85" />
+  <!-- Subtle Top & Bottom Diamond Accents -->
+  <polygon points="32,6.5 34,9 32,11.5 30,9" fill="url(#goldBevel)" />
+  <polygon points="32,52.5 34,55 32,57.5 30,55" fill="url(#goldBevel)" />
+  <!-- Gilded Serif NE Monogram -->
+  <text
+    x="32"
+    y="40.5"
+    text-anchor="middle"
+    font-family="Georgia, 'Times New Roman', serif"
+    font-weight="700"
+    font-size="25"
+    letter-spacing="1"
+    fill="url(#goldText)"
+  >NE</text>
+</svg>
