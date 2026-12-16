@@ -6,12 +6,15 @@ import BookingWizard from './components/BookingWizard';
 import ContactSection from './components/ContactSection';
 import OwnerPortal from './components/OwnerPortal';
 import OwnerLoginScreen from './components/OwnerLoginScreen';
+import IntroVideoSplash from './components/IntroVideoSplash';
 import { ShieldAlert, BookOpen, Calendar, HelpCircle, Shield, Phone, Sparkles, Scale, CheckSquare, Lock } from 'lucide-react';
 import notaryLogo from './assets/images/notary_logo_1785623795805.jpg';
 
 // Import Firestore instance and methods
 import { db } from './lib/firebase';
 import { collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+
+const INTRO_SESSION_KEY = 'notareez_intro_played';
 
 const isOwnerHash = () => {
   if (typeof window === 'undefined') return false;
@@ -53,6 +56,16 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'home' | 'rates' | 'book' | 'contact'>('home');
   const [isOwnerRoute, setIsOwnerRoute] = useState<boolean>(() => isOwnerHash());
   const [isOwnerMode, setIsOwnerMode] = useState<boolean>(false);
+  const [showIntro, setShowIntro] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    if (isOwnerHash()) return false;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
+    try {
+      return window.sessionStorage.getItem(INTRO_SESSION_KEY) !== '1';
+    } catch {
+      return false;
+    }
+  });
 
   const [ownerUsername, setOwnerUsername] = useState<string>(() => {
     return localStorage.getItem('notareez_owner_username') || 'GMarieA';
@@ -61,12 +74,23 @@ export default function App() {
     return localStorage.getItem('notareez_owner_password') || '2406Talon';
   });
 
+  // Mark this browser tab as having seen the intro so refreshes & section navigation never replay it
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(INTRO_SESSION_KEY, '1');
+    } catch {
+      // Ignore storage errors in restricted browsing contexts
+    }
+  }, []);
+
   // Listen for URL hash changes to toggle the standalone /#owner portal route
   useEffect(() => {
     const handleRouteChange = () => {
       const onOwner = isOwnerHash();
       setIsOwnerRoute(onOwner);
-      if (!onOwner) {
+      if (onOwner) {
+        setShowIntro(false);
+      } else {
         setIsOwnerMode(false);
       }
     };
@@ -356,6 +380,11 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#FAF8F3] text-[#1E242B] flex flex-col font-sans selection:bg-[#C8A45D] selection:text-[#11161F] scroll-smooth">
       
+      {/* Full-Screen Gilded Welcome Intro (Fresh Home Tabs Only) */}
+      {showIntro && activeTab === 'home' && (
+        <IntroVideoSplash onComplete={() => setShowIntro(false)} />
+      )}
+
       {/* Executive Midnight Notary Ink Header */}
       <header className="sticky top-0 z-50 bg-[#11161F]/95 backdrop-blur-md border-b border-[#C8A45D]/35 shadow-[0_6px_24px_rgba(10,13,20,0.35)]">
         <div className="max-w-6xl mx-auto px-4 md:px-8 h-16 flex items-center justify-between gap-8">
