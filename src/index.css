@@ -1,5 +1,308 @@
 @import "tailwindcss";
 
+:root {
+  /* Metallic Gold Spectrum */
+  --gold-glint: #FFF3CC;
+  --gold-light: #EAD196;
+  --gold-specular: #F5E2AC;
+  --gold-core: #C8A45D;
+  --gold-mid: #A8833E;
+  --gold-shadow: #755928;
+  --gold-deep: #6E521F;
+
+  /* Executive Surfaces */
+  --bg-vellum: #FAF8F3;
+  --surface-bond: #FFFFFF;
+  --ink-midnight: #11161F;
+  --ink-velvet: #1A2230;
+  --text-charcoal: #1E242B;
+  --text-muted: #5C6470;
+  --text-ivory: #F7F4EC;
+
+  /* 3D 18k Brushed Gold Gradients */
+  --gradient-gilded-gold: linear-gradient(
+    135deg,
+    #F7E5B4 0%,
+    #CFA95E 28%,
+    #9C7834 52%,
+    #E8CE8E 78%,
+    #B08B42 100%
+  );
+
+  --gradient-gold-button: linear-gradient(
+    180deg,
+    #F5E1A9 0%,
+    #CFA85C 22%,
+    #B38B40 80%,
+    #7D5E24 100%
+  );
+
+  --gradient-midnight-hero: radial-gradient(
+    circle at 50% 22%,
+    #222D40 0%,
+    #11161F 68%,
+    #0A0D14 100%
+  );
+
+  /* Embossed Seals & Gilded Shadows */
+  --shadow-gilded-card:
+    0 14px 34px rgba(17, 22, 31, 0.08),
+    0 2px 6px rgba(110, 82, 31, 0.08),
+    inset 0 0 0 1px rgba(200, 164, 93, 0.35);
+
+  --shadow-midnight-card:
+    inset 0 1px 1px rgba(255, 243, 204, 0.2),
+    0 16px 36px rgba(0, 0, 0, 0.48);
+
+  --shadow-gold-cta:
+    inset 0 1px 2px rgba(255, 250, 230, 0.85),
+    inset 0 -2px 3px rgba(74, 53, 14, 0.55),
+    0 6px 18px rgba(168, 131, 62, 0.35),
+    0 2px 4px rgba(0, 0, 0, 0.2);
+
+  --glow-gold-emblem:
+    drop-shadow(0 12px 26px rgba(0, 0, 0, 0.55))
+    drop-shadow(0 0 20px rgba(200, 164, 93, 0.26));
+}
+
+@layer base {
+  html {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    scroll-behavior: smooth;
+    background-color: var(--bg-vellum);
+    color: var(--text-charcoal);
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Cinzel', Georgia, serif;
+  }
+
+  .font-editorial {
+    font-family: 'Cormorant Garamond', Georgia, serif;
+  }
+
+  .font-mono,
+  .tabular-nums {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Midnight Notary Ink Hero & Header Surface */
+.bg-midnight-hero {
+  background: var(--gradient-midnight-hero);
+  position: relative;
+}
+
+.bg-midnight-surface {
+  background-color: var(--ink-midnight);
+}
+
+.bg-vellum-canvas {
+  background-color: var(--bg-vellum);
+}
+
+/* Art Deco Double-Filigree Certificate Card (Light Vellum Mode) */
+.card-notary-gilded {
+  background: var(--surface-bond);
+  border-radius: 12px;
+  position: relative;
+  border: 1px solid rgba(200, 164, 93, 0.55);
+  box-shadow: var(--shadow-gilded-card);
+}
+
+.card-notary-gilded::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border: 1px solid rgba(200, 164, 93, 0.24);
+  border-radius: 8px;
+  pointer-events: none;
+}
+
+/* Dark Luxury Executive Card (Hero / Featured / Portal Surfaces) */
+.card-midnight-gilded {
+  background: linear-gradient(160deg, #1E2738 0%, #121823 100%);
+  color: var(--text-ivory);
+  border-radius: 12px;
+  position: relative;
+  border: 1px solid rgba(234, 209, 150, 0.38);
+  box-shadow: var(--shadow-midnight-card);
+}
+
+.card-midnight-gilded::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border: 1px solid rgba(200, 164, 93, 0.16);
+  border-radius: 8px;
+  pointer-events: none;
+}
+
+/* 3D Cast Brass / 18k Gold Primary CTA Button */
+.btn-gilded-gold {
+  background: var(--gradient-gold-button);
+  color: #1A1408;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  border-radius: 6px;
+  border: 1px solid #F7E5B4;
+  box-shadow: var(--shadow-gold-cta);
+  text-shadow: 0 1px 0 rgba(255, 245, 214, 0.55);
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+    filter 0.18s ease;
+  cursor: pointer;
+}
+
+.btn-gilded-gold:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+  box-shadow:
+    inset 0 1px 3px rgba(255, 252, 240, 0.95),
+    inset 0 -2px 3px rgba(74, 53, 14, 0.55),
+    0 10px 24px rgba(200, 164, 93, 0.45);
+}
+
+.btn-gilded-gold:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.btn-gilded-gold:focus-visible {
+  outline: 2px solid #F5E2AC;
+  outline-offset: 2px;
+}
+
+.btn-gilded-gold:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: grayscale(0.4);
+}
+
+/* Secondary Beveled Gold Hairline Button on Midnight Ink */
+.btn-gilded-outline {
+  background: rgba(200, 164, 93, 0.08);
+  color: #F5E2AC;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  border-radius: 6px;
+  border: 1px solid rgba(234, 209, 150, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 243, 204, 0.18);
+  transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+  cursor: pointer;
+}
+
+.btn-gilded-outline:hover {
+  background: rgba(200, 164, 93, 0.18);
+  border-color: #EAD196;
+  transform: translateY(-1px);
+}
+
+.btn-gilded-outline:focus-visible {
+  outline: 2px solid #F5E2AC;
+  outline-offset: 2px;
+}
+
+/* Metallic Foil Gradient Heading Text (For Midnight Ink Backgrounds) */
+.heading-gold-foil {
+  background: var(--gradient-gilded-gold);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  font-family: 'Cinzel', Georgia, serif;
+  letter-spacing: 0.06em;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.4));
+}
+
+/* 3D Gold Medallion Emblem Container */
+.emblem-medallion {
+  position: relative;
+  border-radius: 9999px;
+  padding: 4px;
+  background: var(--gradient-gilded-gold);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 250, 230, 0.9),
+    inset 0 -2px 4px rgba(110, 82, 31, 0.7),
+    0 12px 30px rgba(0, 0, 0, 0.55),
+    0 0 24px rgba(200, 164, 93, 0.24);
+}
+
+.emblem-medallion-inner {
+  border-radius: 9999px;
+  overflow: hidden;
+  background: #0D121A;
+  border: 1px solid rgba(110, 82, 31, 0.65);
+}
+
+.glow-gold-emblem {
+  filter: var(--glow-gold-emblem);
+}
+
+/* Art Deco Geometric Sunburst Hairline Divider */
+.divider-art-deco {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(200, 164, 93, 0.28) 20%,
+    #EAD196 50%,
+    rgba(200, 164, 93, 0.28) 80%,
+    transparent 100%
+  );
+  position: relative;
+}
+
+.divider-art-deco-light {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(168, 131, 62, 0.25) 20%,
+    #C8A45D 50%,
+    rgba(168, 131, 62, 0.25) 80%,
+    transparent 100%
+  );
+  position: relative;
+}
+
+/* High-Contrast Accessible Form Inputs */
+.input-vellum {
+  background-color: #FFFFFF;
+  color: #1E242B;
+  border: 1px solid rgba(117, 89, 40, 0.34);
+  border-radius: 8px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.input-vellum::placeholder {
+  color: #6B7280;
+}
+
+.input-vellum:focus {
+  outline: none;
+  border-color: #A8833E;
+  box-shadow: 0 0 0 3px rgba(200, 164, 93, 0.24);
+}
+
+.input-midnight {
+  background-color: #0D121A;
+  color: #F7F4EC;
+  border: 1px solid rgba(200, 164, 93, 0.32);
+  border-radius: 8px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.input-midnight::placeholder {
+  color: #8A94A6;
+}
+
+.input-midnight:focus {
+  outline: none;
+  border-color: #EAD196;
+  box-shadow: 0 0 0 3px rgba(200, 164, 93, 0.22);
+}
+
+/* Custom animations */
 @keyframes shake {
   0%, 100% { transform: translateX(0); }
   20%, 60% { transform: translateX(-6px); }
@@ -16,5 +319,14 @@
 }
 
 .animate-fadeIn {
-  animation: fadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

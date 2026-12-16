@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Booking, ContactInquiry, NOTARY_SERVICES, WeeklySchedule, ScheduleStatus, ALL_TIME_SLOTS, DAYS_OF_WEEK, DEFAULT_WEEKLY_SCHEDULE, isTypicalWorkingHour } from '../types';
+import { Booking, ContactInquiry, NOTARY_SERVICES, WeeklySchedule, ALL_TIME_SLOTS, DAYS_OF_WEEK, isTypicalWorkingHour } from '../types';
 import { 
   Calendar, CheckCircle, Clock, XCircle, Search, Mail, Phone, 
-  MapPin, Shield, DollarSign, Award, ArrowUpRight, MessageSquare, 
-  Filter, Sparkles, UserCheck, Home, Briefcase, Sliders, RefreshCw, Check, LogOut, Key, Lock, Trash2
+  MapPin, Shield, DollarSign, Award, MessageSquare, 
+  Filter, UserCheck, Sliders, RefreshCw, LogOut, Key, Trash2, ArrowRight
 } from 'lucide-react';
 
 interface OwnerPortalProps {
@@ -149,7 +149,6 @@ export default function OwnerPortal({
     setActiveTab('bookings');
   };
 
-
   // Stats Calculations
   const confirmedBookings = bookings.filter(b => b.status === 'confirmed');
   const completedBookings = bookings.filter(b => b.status === 'completed');
@@ -185,133 +184,162 @@ export default function OwnerPortal({
   };
 
   return (
-    <section className="py-12 px-4 md:px-8 bg-gradient-to-b from-[#0A0A0A] to-[#121212] text-gray-200 border-t border-[#2D2D2D]">
-      <div className="max-w-6xl mx-auto">
-        
-        {/* Sync Status Banner */}
-        {syncError && (
-          <div className="mb-6 p-4 rounded-xl bg-red-950/20 border border-red-500/30 text-red-200 text-xs flex items-center gap-2">
-            <span className="w-2 h-2 bg-red-500 rounded-full animate-ping"></span>
-            <strong>Database Status Warning:</strong> {syncError}
-          </div>
-        )}
-
-        {/* Title & Portal Header */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-10 pb-6 border-b border-[#2D2D2D]">
-          <div>
-            <div className="flex items-center gap-2 text-[#C5A059] text-xs font-mono uppercase tracking-widest mb-1">
-              <Shield className="w-3.5 h-3.5 text-[#C5A059]" />
-              Secure Administrative Area
-              {isSynced && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-[#C5A059]/10 text-[#C5A059] border border-[#C5A059]/20 ml-2">
-                  <span className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse"></span>
-                  LIVE SYNC CONNECTED
-                </span>
-              )}
-            </div>
-            <h2 className="text-3xl font-serif text-white">
-              Georgina's <span className="text-[#C5A059] italic font-normal">Business Portal</span>
-            </h2>
-            <p className="text-xs text-gray-400 mt-0.5">Manage schedule, client receipts, and inquiries in real-time.</p>
-          </div>
-
-          {/* Quick Access Tabs & Sign Out */}
-          <div className="flex flex-wrap items-center gap-3 w-full md:w-auto shrink-0 justify-end">
-            <div className="flex bg-[#0D0D0D] p-1.5 rounded-xl border border-[#2D2D2D] overflow-x-auto max-w-full">
-              {[
-                { id: 'bookings', label: 'Appointments', count: bookings.length },
-                { id: 'schedule', label: 'Work Schedule', count: null },
-                { id: 'inquiries', label: 'Inquiries', count: inquiries.length },
-                { id: 'insights', label: 'Insights & Stats', count: null },
-                { id: 'settings', label: 'PIN Settings', count: null }
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id as any)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-serif font-bold transition-all relative shrink-0 ${
-                    activeTab === tab.id 
-                      ? 'bg-[#C5A059] text-black shadow-md' 
-                      : 'text-gray-400 hover:text-white'
-                  }`}
-                >
-                  {tab.label}
-                  {tab.count !== null && (
-                    <span className={`ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
-                      activeTab === tab.id ? 'bg-black text-[#C5A059]' : 'bg-[#C5A059]/10 text-[#C5A059]'
-                    }`}>
-                      {tab.count}
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={onSignOut}
-              className="px-3.5 py-2 rounded-xl bg-red-950/10 border border-red-500/20 hover:bg-red-950/30 hover:border-red-500 text-red-400 text-xs font-serif font-bold transition-all cursor-pointer flex items-center gap-1.5"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              Sign Out
-            </button>
-          </div>
-        </div>
-
-        {/* Analytical Scoreboard */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-10">
+    <section className="bg-[#FAF8F3] text-[#1E242B]">
+      
+      {/* MIDNIGHT NOTARY INK EXECUTIVE HEADER & SCOREBOARD */}
+      <div className="bg-midnight-hero text-[#F7F4EC] py-10 px-4 md:px-8 border-b border-[#C8A45D]/40">
+        <div className="max-w-6xl mx-auto">
           
-          <div className="p-5 rounded-2xl bg-[#121212] border border-[#2D2D2D] relative overflow-hidden backdrop-blur-sm">
-            <div className="absolute top-4 right-4 text-[#C5A059]/10">
-              <DollarSign className="w-10 h-10" />
+          {/* Sync Status Warning (Only shown if Firestore reports an error) */}
+          {syncError && (
+            <div className="mb-6 p-4 rounded-lg bg-rose-950/50 border border-rose-400/50 text-rose-100 text-xs flex items-center gap-2">
+              <strong>Database Status Warning:</strong> {syncError}
             </div>
-            <span className="text-gray-400 text-[11px] uppercase tracking-wider block">Estimated Booked Revenue</span>
-            <span className="text-2xl md:text-3xl font-mono font-bold text-[#C5A059] mt-1 block">${totalRevenue}.00</span>
-            <span className="text-[10px] text-gray-500 mt-1 block">Active slots: {confirmedBookings.length + completedBookings.length}</span>
+          )}
+
+          {/* Portal Header Bar */}
+          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-5 pb-7 border-b border-[#C8A45D]/25 mb-8">
+            <div>
+              <div className="flex flex-wrap items-center gap-2 text-[#EAD196] text-xs font-semibold uppercase tracking-[0.16em] mb-1.5">
+                <Shield className="w-3.5 h-3.5 text-[#C8A45D]" />
+                <span>Secure Administrative Area</span>
+                {isSynced && (
+                  <>
+                    <span aria-hidden="true" className="text-[#C8A45D]/50">·</span>
+                    <span className="text-[11px] font-mono text-emerald-300">Live Sync Active</span>
+                  </>
+                )}
+              </div>
+              <h2 className="heading-gold-foil text-3xl sm:text-4xl font-bold">
+                Georgina's Business Portal
+              </h2>
+              <p className="text-xs sm:text-sm text-[#C6CCD6] mt-1">
+                Manage appointments, 24-hour availability, negotiated fees, and client inquiries in real time.
+              </p>
+            </div>
+
+            {/* Navigation Tabs & Sign Out */}
+            <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto justify-start lg:justify-end">
+              <div className="flex bg-[#0D121A] p-1 rounded-lg border border-[#C8A45D]/35 overflow-x-auto max-w-full">
+                {[
+                  { id: 'bookings', label: 'Appointments', count: bookings.length },
+                  { id: 'schedule', label: 'Work Schedule', count: null },
+                  { id: 'inquiries', label: 'Inquiries', count: inquiries.length },
+                  { id: 'insights', label: 'Insights', count: null },
+                  { id: 'settings', label: 'Security', count: null }
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id as any)}
+                    className={`px-3.5 py-2 rounded-md text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                      activeTab === tab.id 
+                        ? 'bg-[#C8A45D] text-[#11161F] font-bold shadow-sm' 
+                        : 'text-[#C6CCD6] hover:text-[#F7F4EC]'
+                    }`}
+                  >
+                    {tab.label}
+                    {tab.count !== null && (
+                      <span className={`ml-1.5 font-mono tabular-nums text-[11px] ${
+                        activeTab === tab.id ? 'text-[#11161F]' : 'text-[#EAD196]'
+                      }`}>
+                        ({tab.count})
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="px-4 py-2 rounded-md bg-rose-950/35 border border-rose-400/40 hover:bg-rose-900/50 text-rose-200 text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 min-h-[38px] whitespace-nowrap shrink-0"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Sign Out
+              </button>
+            </div>
           </div>
 
-          <div className="p-5 rounded-2xl bg-[#121212] border border-[#2D2D2D] relative overflow-hidden backdrop-blur-sm">
-            <div className="absolute top-4 right-4 text-[#C5A059]/10">
-              <Award className="w-10 h-10" />
+          {/* Analytical Scoreboard */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="card-midnight-gilded p-5">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-[#C6CCD6] text-[11px] uppercase tracking-wider font-semibold">
+                  Booked Revenue
+                </span>
+                <DollarSign className="w-4 h-4 text-[#C8A45D]" />
+              </div>
+              <span className="text-2xl md:text-3xl font-mono tabular-nums font-bold text-[#F5E2AC] block">
+                ${totalRevenue}.00
+              </span>
+              <span className="text-[11px] text-[#9BA4B2] mt-1 block">
+                Active slots: {confirmedBookings.length + completedBookings.length}
+              </span>
             </div>
-            <span className="text-gray-400 text-[11px] uppercase tracking-wider block">Statutory Notary Fees</span>
-            <span className="text-2xl md:text-3xl font-mono font-bold text-white mt-1 block">${notaryFeesTotal}.00</span>
-            <span className="text-[10px] text-[#C5A059]/60 mt-1 block">Maximum permissible by law</span>
-          </div>
 
-          <div className="p-5 rounded-2xl bg-[#121212] border border-[#2D2D2D] relative overflow-hidden backdrop-blur-sm">
-            <div className="absolute top-4 right-4 text-[#C5A059]/10">
-              <MapPin className="w-10 h-10" />
+            <div className="card-midnight-gilded p-5">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-[#C6CCD6] text-[11px] uppercase tracking-wider font-semibold">
+                  Statutory Notary Fees
+                </span>
+                <Award className="w-4 h-4 text-[#C8A45D]" />
+              </div>
+              <span className="text-2xl md:text-3xl font-mono tabular-nums font-bold text-[#F7F4EC] block">
+                ${notaryFeesTotal}.00
+              </span>
+              <span className="text-[11px] text-[#EAD196]/80 mt-1 block">
+                Florida Chapter 117 rates
+              </span>
             </div>
-            <span className="text-gray-400 text-[11px] uppercase tracking-wider block">Est. Mobile Travel Fees</span>
-            <span className="text-2xl md:text-3xl font-mono font-bold text-white mt-1 block">${travelFeesTotal}.00</span>
-            <span className="text-[10px] text-gray-500 mt-1 block">Based on mileage travel brackets</span>
-          </div>
 
-          <div className="p-5 rounded-2xl bg-[#121212] border border-[#2D2D2D] relative overflow-hidden backdrop-blur-sm">
-            <div className="absolute top-4 right-4 text-[#C5A059]/10">
-              <UserCheck className="w-10 h-10" />
+            <div className="card-midnight-gilded p-5">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-[#C6CCD6] text-[11px] uppercase tracking-wider font-semibold">
+                  Mobile Travel Fees
+                </span>
+                <MapPin className="w-4 h-4 text-[#C8A45D]" />
+              </div>
+              <span className="text-2xl md:text-3xl font-mono tabular-nums font-bold text-[#F7F4EC] block">
+                ${travelFeesTotal}.00
+              </span>
+              <span className="text-[11px] text-[#9BA4B2] mt-1 block">
+                Negotiated & bracketed travel
+              </span>
             </div>
-            <span className="text-gray-400 text-[11px] uppercase tracking-wider block">Completion Rate</span>
-            <span className="text-2xl md:text-3xl font-mono font-bold text-[#E5C079] mt-1 block">
-              {bookings.length > 0 
-                ? `${Math.round((completedBookings.length / bookings.length) * 100)}%`
-                : '100%'}
-            </span>
-            <span className="text-[10px] text-gray-500 mt-1 block">Total bookings registered: {bookings.length}</span>
+
+            <div className="card-midnight-gilded p-5">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-[#C6CCD6] text-[11px] uppercase tracking-wider font-semibold">
+                  Completion Rate
+                </span>
+                <UserCheck className="w-4 h-4 text-[#C8A45D]" />
+              </div>
+              <span className="text-2xl md:text-3xl font-mono tabular-nums font-bold text-[#F5E2AC] block">
+                {bookings.length > 0 
+                  ? `${Math.round((completedBookings.length / bookings.length) * 100)}%`
+                  : '100%'}
+              </span>
+              <span className="text-[11px] text-[#9BA4B2] mt-1 block">
+                Total bookings: {bookings.length}
+              </span>
+            </div>
           </div>
 
         </div>
+      </div>
+
+      {/* LEGAL VELLUM IVORY PORTAL WORKSPACE */}
+      <div className="max-w-6xl mx-auto py-10 px-4 md:px-8">
 
         {/* Tab 1: APPOINTMENTS LIST */}
         {activeTab === 'bookings' && (
-          <div className="space-y-4 animate-fadeIn">
+          <div className="space-y-5 animate-fadeIn">
             
             {/* Search and Filters toolbar */}
-            <div className="flex flex-col sm:flex-row gap-3 bg-[#0D0D0D] p-4 rounded-xl border border-[#2D2D2D] justify-between">
-              
-              {/* Search input */}
+            <div className="card-notary-gilded p-4 flex flex-col md:flex-row gap-3 justify-between items-stretch md:items-center">
               <div className="relative flex-1">
-                <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-500">
+                <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#755928]">
                   <Search className="w-4 h-4" />
                 </span>
                 <input 
@@ -319,24 +347,22 @@ export default function OwnerPortal({
                   placeholder="Search bookings by name, email, street, receipt ID..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full bg-[#121212] border border-[#2D2D2D] rounded-lg pl-9 pr-4 py-1.5 text-xs text-white focus:outline-none focus:border-[#C5A059]"
+                  className="input-vellum w-full pl-10 pr-4 py-2 text-sm min-h-[42px]"
                 />
               </div>
 
-              {/* Filter controls */}
-              <div className="flex items-center gap-2">
-                <Filter className="w-3.5 h-3.5 text-[#C5A059] shrink-0" />
-                <span className="text-[11px] text-gray-400 mr-1 uppercase">Filter:</span>
-                <div className="flex bg-[#121212] p-1 rounded-lg border border-[#2D2D2D] gap-1">
+              <div className="flex items-center gap-2 overflow-x-auto">
+                <Filter className="w-4 h-4 text-[#755928] shrink-0" />
+                <div className="flex bg-[#FAF8F3] p-1 rounded-lg border border-[#C8A45D]/35 gap-1">
                   {(['all', 'confirmed', 'completed', 'cancelled'] as const).map((filter) => (
                     <button
                       key={filter}
                       type="button"
                       onClick={() => setStatusFilter(filter)}
-                      className={`px-2.5 py-1 rounded-md text-[10px] font-semibold uppercase tracking-wide transition-all ${
+                      className={`px-3 py-1.5 rounded-md text-xs font-semibold capitalize transition-all cursor-pointer whitespace-nowrap ${
                         statusFilter === filter
-                          ? 'bg-[#C5A059]/10 text-[#C5A059] border border-[#C5A059]/20'
-                          : 'text-gray-500 hover:text-gray-300 border border-transparent'
+                          ? 'bg-[#11161F] text-[#F5E2AC] shadow-sm'
+                          : 'text-[#4A5360] hover:text-[#11161F]'
                       }`}
                     >
                       {filter}
@@ -344,141 +370,147 @@ export default function OwnerPortal({
                   ))}
                 </div>
               </div>
-
             </div>
 
             {/* Bookings items list */}
             {filteredBookings.length === 0 ? (
-              <div className="p-16 rounded-2xl bg-[#121212] border border-[#2D2D2D] text-center space-y-3">
-                <p className="text-sm text-gray-500 italic">No bookings found matching your active criteria.</p>
+              <div className="card-notary-gilded p-14 text-center space-y-3">
+                <p className="text-sm text-[#5C6470] italic">No bookings found matching your active criteria.</p>
                 <button
                   type="button"
                   onClick={() => { setSearchTerm(''); setStatusFilter('all'); }}
-                  className="px-4 py-1.5 bg-[#C5A059]/15 border border-[#C5A059]/30 text-[#C5A059] rounded-lg text-xs"
+                  className="btn-gilded-gold px-5 py-2 text-xs uppercase"
                 >
                   Clear All Filters
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 {filteredBookings.map((b) => {
                   const srv = NOTARY_SERVICES.find(s => s.id === b.serviceId) || NOTARY_SERVICES[0];
                   
                   return (
                     <div 
                       key={b.id} 
-                      className={`p-5 rounded-2xl bg-[#121212] border transition-all relative ${
-                        b.status === 'completed'
-                          ? 'border-emerald-500/20 bg-emerald-950/5'
-                          : b.status === 'cancelled'
-                            ? 'border-rose-500/20 opacity-60'
-                            : 'border-[#2D2D2D] hover:border-[#C5A059]/40'
+                      className={`card-notary-gilded p-6 transition-all ${
+                        b.status === 'cancelled' ? 'opacity-70' : ''
                       }`}
                     >
                       {/* Ticket header info */}
-                      <div className="flex justify-between items-start border-b border-[#2D2D2D] pb-3 mb-3">
+                      <div className="flex justify-between items-start border-b border-[#C8A45D]/25 pb-3.5 mb-4 gap-3">
                         <div>
-                          <span className="text-[10px] font-mono font-bold text-[#C5A059] block">{b.id}</span>
-                          <h4 className="font-serif font-bold text-white text-base mt-0.5">{b.clientName}</h4>
+                          <div className="flex items-center gap-2 text-xs font-mono tabular-nums font-bold text-[#755928]">
+                            <span>{b.id}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className={`uppercase tracking-wider ${
+                              b.status === 'completed'
+                                ? 'text-emerald-700'
+                                : b.status === 'cancelled'
+                                  ? 'text-rose-700'
+                                  : 'text-[#6E521F]'
+                            }`}>
+                              {b.status}
+                            </span>
+                          </div>
+                          <h4 className="font-display font-bold text-[#11161F] text-lg mt-0.5">
+                            {b.clientName}
+                          </h4>
                         </div>
                         
-                        {/* Status Badge and Delete Action */}
-                        <div className="flex items-center gap-2">
-                          <span className={`px-2.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider ${
-                            b.status === 'completed'
-                              ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                              : b.status === 'cancelled'
-                                ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
-                                : 'bg-[#C5A059]/10 text-[#C5A059] border border-[#C5A059]/30'
-                          }`}>
-                            {b.status}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (window.confirm(`Are you sure you want to permanently delete appointment ${b.id} for ${b.clientName}?`)) {
-                                onDeleteBooking(b.id);
-                              }
-                            }}
-                            className="p-1.5 rounded-lg bg-rose-950/20 border border-rose-500/30 text-rose-400 hover:bg-rose-900/40 hover:text-rose-300 transition-colors"
-                            title="Delete appointment"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (window.confirm(`Are you sure you want to permanently delete appointment ${b.id} for ${b.clientName}?`)) {
+                              onDeleteBooking(b.id);
+                            }
+                          }}
+                          className="p-2 rounded-md bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer shrink-0"
+                          title="Delete appointment"
+                          aria-label={`Delete appointment ${b.id}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
 
                       {/* Content Details */}
-                      <div className="space-y-2 text-xs text-gray-300 mb-4">
-                        <div className="flex items-center gap-2">
-                          <Calendar className="w-3.5 h-3.5 text-[#C5A059] shrink-0" />
+                      <div className="space-y-2.5 text-xs sm:text-sm text-[#3A424E] mb-5">
+                        <div className="flex items-center gap-2.5">
+                          <Calendar className="w-4 h-4 text-[#8E6B2A] shrink-0" />
                           <span>
-                            {new Date(b.date + 'T00:00:00').toLocaleDateString('default', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} at <span className="text-[#C5A059] font-mono font-semibold">{b.timeSlot}</span>
+                            {new Date(b.date + 'T00:00:00').toLocaleDateString('default', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} at{' '}
+                            <span className="text-[#6E521F] font-mono font-bold">{b.timeSlot}</span>
                           </span>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <MapPin className="w-3.5 h-3.5 text-[#C5A059] shrink-0" />
+                        <div className="flex items-center gap-2.5">
+                          <MapPin className="w-4 h-4 text-[#8E6B2A] shrink-0" />
                           <span className="truncate" title={b.customAddress}>{b.customAddress}</span>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <Phone className="w-3.5 h-3.5 text-[#C5A059] shrink-0" />
-                          <span className="font-mono">{b.clientPhone}</span>
+                        <div className="flex items-center gap-2.5">
+                          <Phone className="w-4 h-4 text-[#8E6B2A] shrink-0" />
+                          <span className="font-mono tabular-nums">{b.clientPhone}</span>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <Mail className="w-3.5 h-3.5 text-[#C5A059] shrink-0" />
+                        <div className="flex items-center gap-2.5">
+                          <Mail className="w-4 h-4 text-[#8E6B2A] shrink-0" />
                           <span className="truncate">{b.clientEmail}</span>
                         </div>
-                        <div className="flex items-start gap-2">
-                          <Clock className="w-3.5 h-3.5 text-[#C5A059] shrink-0 mt-0.5" />
+                        <div className="flex items-start gap-2.5">
+                          <Clock className="w-4 h-4 text-[#8E6B2A] shrink-0 mt-0.5" />
                           <div>
-                            <span className="font-semibold text-white">{srv.name} (x{b.quantity})</span>
-                            <p className="text-[10px] text-gray-500 mt-0.5">Notary: ${b.estimatedNotaryFee} | Travel: ${b.estimatedTravelFee}</p>
+                            <span className="font-semibold text-[#11161F]">{srv.name} (x{b.quantity})</span>
+                            <p className="text-xs text-[#5C6470] font-mono tabular-nums mt-0.5">
+                              Notary: ${b.estimatedNotaryFee} · Travel: ${b.estimatedTravelFee}
+                            </p>
                           </div>
                         </div>
 
                         {b.additionalNotes && (
-                          <div className="p-2 bg-[#0D0D0D] rounded-lg text-[10px] text-gray-400 border border-[#2D2D2D] mt-2">
-                            <span className="text-gray-500 font-bold">CLIENT NOTE:</span> "{b.additionalNotes}"
+                          <div className="p-3 bg-[#FAF8F3] rounded-lg text-xs text-[#3A424E] border border-[#C8A45D]/30 mt-2">
+                            <span className="text-[#755928] font-bold uppercase tracking-wider mr-1">Client Note:</span>
+                            "{b.additionalNotes}"
                           </div>
                         )}
                       </div>
 
                       {/* Footer Cost and Actions */}
-                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 pt-3 border-t border-[#2D2D2D]">
+                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 pt-4 border-t border-[#C8A45D]/25">
                         <div className="flex items-center gap-3">
                           <div>
-                            <span className="text-[10px] text-gray-500 block uppercase">Estimated Revenue</span>
-                            <span className="font-mono font-bold text-base text-[#C5A059]">${b.estimatedTotal}.00</span>
+                            <span className="text-[11px] text-[#5C6470] block uppercase tracking-wider font-semibold">
+                              Estimated Revenue
+                            </span>
+                            <span className="font-mono tabular-nums font-bold text-lg text-[#6E521F]">
+                              ${b.estimatedTotal}.00
+                            </span>
                           </div>
                           <button
                             type="button"
                             onClick={() => openFeeEditModal(b)}
-                            className="px-2 py-1 bg-[#C5A059]/10 hover:bg-[#C5A059]/20 border border-[#C5A059]/30 rounded-lg text-[10px] text-[#C5A059] font-semibold transition flex items-center gap-1 cursor-pointer"
+                            className="px-3 py-1.5 bg-[#FAF4E6] hover:bg-[#F2E6C8] border border-[#C8A45D]/60 rounded-md text-xs text-[#6E521F] font-semibold transition flex items-center gap-1 cursor-pointer min-h-[36px]"
                             title="Edit / Negotiate Travel Fee"
                           >
-                            <DollarSign className="w-3 h-3" /> Edit Fee
+                            <DollarSign className="w-3.5 h-3.5" /> Edit Fee
                           </button>
                         </div>
 
                         {/* Quick action triggers */}
-                        <div className="flex gap-1.5 self-end sm:self-auto">
+                        <div className="flex gap-2 self-end sm:self-auto">
                           {b.status === 'confirmed' && (
                             <>
                               <button
                                 type="button"
                                 onClick={() => onStatusChange(b.id, 'completed')}
-                                className="p-1 px-2 rounded bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 text-[10px] font-bold transition flex items-center gap-0.5 border border-emerald-500/20"
+                                className="px-3 py-1.5 rounded-md bg-emerald-50 text-emerald-800 hover:bg-emerald-100 text-xs font-semibold transition flex items-center gap-1 border border-emerald-300 cursor-pointer min-h-[36px]"
                                 title="Mark notarization completed"
                               >
-                                <CheckCircle className="w-3 h-3" /> Done
+                                <CheckCircle className="w-3.5 h-3.5" /> Done
                               </button>
                               <button
                                 type="button"
                                 onClick={() => onStatusChange(b.id, 'cancelled')}
-                                className="p-1 px-2 rounded bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 text-[10px] font-bold transition flex items-center gap-0.5 border border-rose-500/20"
+                                className="px-3 py-1.5 rounded-md bg-rose-50 text-rose-800 hover:bg-rose-100 text-xs font-semibold transition flex items-center gap-1 border border-rose-300 cursor-pointer min-h-[36px]"
                                 title="Cancel appointment"
                               >
-                                <XCircle className="w-3 h-3" /> Cancel
+                                <XCircle className="w-3.5 h-3.5" /> Cancel
                               </button>
                             </>
                           )}
@@ -486,14 +518,14 @@ export default function OwnerPortal({
                             <button
                               type="button"
                               onClick={() => onDeleteBooking(b.id)}
-                              className="p-1 px-2 rounded bg-gray-800 text-gray-400 hover:bg-gray-700 text-[10px] transition"
+                              className="px-3 py-1.5 rounded-md bg-gray-100 text-gray-700 hover:bg-gray-200 border border-gray-300 text-xs font-semibold transition cursor-pointer min-h-[36px]"
                             >
                               Archive
                             </button>
                           )}
                           {b.status === 'completed' && (
-                            <span className="text-[10px] text-emerald-400 flex items-center gap-1 font-semibold font-serif italic">
-                              ✓ Completed
+                            <span className="text-xs text-emerald-700 flex items-center gap-1 font-semibold">
+                              <CheckCircle className="w-3.5 h-3.5" /> Completed
                             </span>
                           )}
                         </div>
@@ -511,15 +543,15 @@ export default function OwnerPortal({
         {/* Tab 2: WORK SCHEDULE */}
         {activeTab === 'schedule' && (
           <div className="space-y-6 animate-fadeIn">
-            <div className="bg-[#121212] p-6 rounded-2xl border border-[#2D2D2D]">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[#2D2D2D] mb-6">
+            <div className="card-notary-gilded p-6 sm:p-8">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-[#C8A45D]/25 mb-6">
                 <div>
-                  <h3 className="text-lg font-serif text-white flex items-center gap-2">
-                    <Sliders className="w-4 h-4 text-[#C5A059]" />
-                    Online Booking vs. Mobile Inquiry Router
+                  <h3 className="font-display text-xl font-bold text-[#11161F] flex items-center gap-2">
+                    <Sliders className="w-5 h-5 text-[#8E6B2A]" />
+                    24-Hour Availability & Inquiry Router
                   </h3>
-                  <p className="text-xs text-gray-400 mt-1">
-                    Toggle whether you are <span className="text-[#C5A059] font-bold">At Home 🏡</span> (allowing online booking) or <span className="text-[#E5C079] font-bold">Away / Mobile 🚗</span> (forcing inquiries) for each slot.
+                  <p className="text-xs sm:text-sm text-[#4A5360] mt-1">
+                    Set each hour to <strong className="text-emerald-800">Home</strong> (instant booking during typical hours), <strong className="text-[#755928]">Away</strong> (inquiry only), or <strong className="text-rose-800">Block</strong> (unavailable).
                   </p>
                 </div>
                 
@@ -534,9 +566,9 @@ export default function OwnerPortal({
                       });
                       onScheduleChange(updated);
                     }}
-                    className="px-3 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 text-emerald-400 text-[11px] font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1"
+                    className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs font-semibold rounded-md transition-colors cursor-pointer"
                   >
-                    🏡 All At Home
+                    All At Home
                   </button>
                   <button
                     type="button"
@@ -547,9 +579,9 @@ export default function OwnerPortal({
                       });
                       onScheduleChange(updated);
                     }}
-                    className="px-3 py-1.5 bg-[#C5A059]/10 hover:bg-[#C5A059]/20 border border-[#C5A059]/20 text-[#C5A059] text-[11px] font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1"
+                    className="px-3.5 py-2 bg-[#FAF4E6] hover:bg-[#F2E6C8] border border-[#C8A45D]/60 text-[#6E521F] text-xs font-semibold rounded-md transition-colors cursor-pointer"
                   >
-                    🚗 All Away
+                    All Away
                   </button>
                   <button
                     type="button"
@@ -563,7 +595,7 @@ export default function OwnerPortal({
                       });
                       onScheduleChange(updated);
                     }}
-                    className="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-400 text-[11px] font-semibold rounded-lg transition-all cursor-pointer flex items-center gap-1"
+                    className="px-3.5 py-2 bg-[#11161F] hover:bg-[#1E2738] text-[#F5E2AC] border border-[#C8A45D]/40 text-xs font-semibold rounded-md transition-colors cursor-pointer flex items-center gap-1.5"
                   >
                     <RefreshCw className="w-3.5 h-3.5 shrink-0" /> Reset Week
                   </button>
@@ -571,7 +603,7 @@ export default function OwnerPortal({
               </div>
 
               {/* Day of Week Selector Cards */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-1.5 mb-6">
+              <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2 mb-6">
                 {DAYS_OF_WEEK.map((day) => {
                   const isSelected = selectedScheduleDay === day;
                   const homeSlotsCount = Object.values(schedule[day] || {}).filter(status => status === 'home').length;
@@ -583,15 +615,15 @@ export default function OwnerPortal({
                       key={day}
                       type="button"
                       onClick={() => setSelectedScheduleDay(day)}
-                      className={`p-3 rounded-xl border text-center transition-all cursor-pointer flex flex-col items-center justify-center ${
+                      className={`p-3 rounded-lg border text-center transition-all cursor-pointer flex flex-col items-center justify-center min-h-[64px] ${
                         isSelected 
-                          ? 'bg-[#C5A059] border-[#C5A059] text-black shadow-md shadow-[#C5A059]/10' 
-                          : 'bg-[#0D0D0D] border-[#2D2D2D] text-gray-400 hover:text-white hover:border-[#C5A059]/30'
+                          ? 'bg-[#11161F] border-[#C8A45D] text-[#F5E2AC] shadow-sm' 
+                          : 'bg-[#FAF8F3] border-[#D8CEB8] text-[#3A424E] hover:border-[#A8833E]'
                       }`}
                     >
-                      <span className="text-xs font-serif font-bold">{day}</span>
-                      <span className="text-[9px] mt-1 font-mono font-medium opacity-80">
-                        🏡{homeSlotsCount} 🚗{awaySlotsCount} 🚫{blockedSlotsCount}
+                      <span className="text-xs font-display font-bold">{day}</span>
+                      <span className={`text-[10px] mt-1 font-mono tabular-nums ${isSelected ? 'text-[#CFD5DF]' : 'text-[#5C6470]'}`}>
+                        H:{homeSlotsCount} · A:{awaySlotsCount} · B:{blockedSlotsCount}
                       </span>
                     </button>
                   );
@@ -600,14 +632,16 @@ export default function OwnerPortal({
 
               {/* Slot Grid for selected Day */}
               <div className="space-y-4">
-                <div className="flex items-center justify-between pb-2 border-b border-[#2D2D2D]">
-                  <h4 className="font-serif font-bold text-sm text-white flex items-center gap-1.5">
-                    <span>Manage slots for {selectedScheduleDay}</span>
-                    <span className="text-xs text-gray-500 italic">({selectedScheduleDay === 'Saturday' || selectedScheduleDay === 'Sunday' ? 'Weekend' : 'Weekday'})</span>
+                <div className="flex items-center justify-between pb-2 border-b border-[#C8A45D]/20">
+                  <h4 className="font-display font-bold text-sm text-[#11161F] flex items-center gap-2">
+                    <span>Manage 24-Hour Slots for {selectedScheduleDay}</span>
+                    <span className="text-xs font-sans font-normal text-[#5C6470]">
+                      ({selectedScheduleDay === 'Saturday' || selectedScheduleDay === 'Sunday' ? 'Weekend' : 'Weekday'})
+                    </span>
                   </h4>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {ALL_TIME_SLOTS.map((slot) => {
                     const currentStatus = (schedule[selectedScheduleDay] && schedule[selectedScheduleDay][slot]) || 'home';
                     const isTypical = isTypicalWorkingHour(selectedScheduleDay, slot);
@@ -615,30 +649,30 @@ export default function OwnerPortal({
                     return (
                       <div 
                         key={slot}
-                        className={`p-3.5 rounded-xl border transition-all flex items-center justify-between gap-3 group ${
+                        className={`p-3.5 rounded-lg border transition-all flex items-center justify-between gap-2 ${
                           currentStatus === 'home'
-                            ? 'bg-emerald-950/10 border-emerald-500/20'
+                            ? 'bg-emerald-50/60 border-emerald-300/80'
                             : currentStatus === 'away'
-                              ? 'bg-amber-950/10 border-amber-500/20'
-                              : 'bg-red-950/10 border-red-500/20'
+                              ? 'bg-[#FAF4E6] border-[#C8A45D]/50'
+                              : 'bg-rose-50/70 border-rose-300/80'
                         }`}
                       >
-                        <div className="space-y-1">
+                        <div className="space-y-0.5 min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <Clock className={`w-3.5 h-3.5 ${
-                              currentStatus === 'home' ? 'text-emerald-400' :
-                              currentStatus === 'away' ? 'text-amber-400' : 'text-red-400'
+                            <Clock className={`w-3.5 h-3.5 shrink-0 ${
+                              currentStatus === 'home' ? 'text-emerald-700' :
+                              currentStatus === 'away' ? 'text-[#755928]' : 'text-rose-700'
                             }`} />
-                            <span className="font-mono font-bold text-xs text-white">{slot}</span>
+                            <span className="font-mono tabular-nums font-bold text-xs text-[#11161F]">{slot}</span>
                           </div>
-                          <span className="text-[9px] text-gray-500 uppercase font-semibold block">
-                            {isTypical ? 'Typical Working Hours' : 'Outside Typical Hours'}
+                          <span className="text-[10px] text-[#5C6470] font-medium block truncate">
+                            {isTypical ? 'Typical Hours' : 'After-Hours'}
                           </span>
                         </div>
 
                         {/* Interactive Status Segmented Button Group */}
-                        <div className="flex flex-col items-end gap-1.5 shrink-0">
-                          <div className="flex bg-black/60 p-0.5 rounded-lg border border-[#2D2D2D] text-[9px] font-semibold">
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          <div className="flex bg-white p-0.5 rounded-md border border-[#D8CEB8] text-[10px] font-semibold">
                             <button
                               type="button"
                               onClick={() => {
@@ -647,10 +681,10 @@ export default function OwnerPortal({
                                 updated[selectedScheduleDay][slot] = 'home';
                                 onScheduleChange(updated);
                               }}
-                              className={`px-1.5 py-0.5 rounded transition-all cursor-pointer ${
+                              className={`px-2 py-1 rounded transition-all cursor-pointer ${
                                 currentStatus === 'home'
-                                  ? 'bg-emerald-500 text-black font-bold shadow'
-                                  : 'text-gray-400 hover:text-white'
+                                  ? 'bg-emerald-700 text-white font-bold'
+                                  : 'text-[#4A5360] hover:text-[#11161F]'
                               }`}
                             >
                               Home
@@ -663,10 +697,10 @@ export default function OwnerPortal({
                                 updated[selectedScheduleDay][slot] = 'away';
                                 onScheduleChange(updated);
                               }}
-                              className={`px-1.5 py-0.5 rounded transition-all cursor-pointer ${
+                              className={`px-2 py-1 rounded transition-all cursor-pointer ${
                                 currentStatus === 'away'
-                                  ? 'bg-amber-500 text-black font-bold shadow'
-                                  : 'text-gray-400 hover:text-white'
+                                  ? 'bg-[#8E6B2A] text-white font-bold'
+                                  : 'text-[#4A5360] hover:text-[#11161F]'
                               }`}
                             >
                               Away
@@ -679,19 +713,22 @@ export default function OwnerPortal({
                                 updated[selectedScheduleDay][slot] = 'unavailable';
                                 onScheduleChange(updated);
                               }}
-                              className={`px-1.5 py-0.5 rounded transition-all cursor-pointer ${
+                              className={`px-2 py-1 rounded transition-all cursor-pointer ${
                                 currentStatus === 'unavailable'
-                                  ? 'bg-red-500 text-black font-bold shadow'
-                                  : 'text-gray-400 hover:text-white'
+                                  ? 'bg-rose-700 text-white font-bold'
+                                  : 'text-[#4A5360] hover:text-[#11161F]'
                               }`}
                             >
                               Block
                             </button>
                           </div>
                           
-                          <span className="text-[9px] font-mono text-gray-400">
-                            {currentStatus === 'home' ? '🏡 Instant Book' :
-                             currentStatus === 'away' ? '🚗 Inquiry only' : '🚫 Blocked'}
+                          <span className="text-[10px] font-mono text-[#4A5360]">
+                            {currentStatus === 'home' && isTypical
+                              ? 'Instant Book'
+                              : currentStatus === 'unavailable'
+                                ? 'Blocked'
+                                : 'Inquiry Only'}
                           </span>
                         </div>
                       </div>
@@ -704,31 +741,31 @@ export default function OwnerPortal({
           </div>
         )}
 
-        {/* Tab 2: CONTACT INQUIRIES LOG */}
+        {/* Tab 3: CONTACT INQUIRIES LOG */}
         {activeTab === 'inquiries' && (
           <div className="space-y-4 animate-fadeIn">
             {inquiries.length === 0 ? (
-              <div className="p-16 rounded-2xl bg-[#121212] border border-[#2D2D2D] text-center text-sm text-gray-500 italic">
+              <div className="card-notary-gilded p-14 text-center text-sm text-[#5C6470] italic">
                 No direct contact inquiries have been received yet.
               </div>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-4">
                 {inquiries.map((inq) => (
-                  <div key={inq.id} className="p-5 rounded-xl bg-[#121212] border border-[#2D2D2D] hover:border-[#C5A059]/20 transition-all">
-                    <div className="flex flex-col sm:flex-row justify-between sm:items-start gap-2 border-b border-[#2D2D2D] pb-3 mb-3">
+                  <div key={inq.id} className="card-notary-gilded p-6">
+                    <div className="flex flex-col sm:flex-row justify-between sm:items-start gap-3 border-b border-[#C8A45D]/25 pb-3.5 mb-3.5">
                       <div>
-                        <h4 className="font-serif font-bold text-white text-base">{inq.name}</h4>
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-400 mt-1">
-                          <a href={`mailto:${inq.email}`} className="flex items-center gap-1 hover:text-[#C5A059] transition">
-                            <Mail className="w-3 h-3 text-[#C5A059]" /> {inq.email}
+                        <h4 className="font-display font-bold text-[#11161F] text-lg">{inq.name}</h4>
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#4A5360] mt-1">
+                          <a href={`mailto:${inq.email}`} className="flex items-center gap-1.5 hover:text-[#755928] transition-colors">
+                            <Mail className="w-3.5 h-3.5 text-[#8E6B2A]" /> {inq.email}
                           </a>
-                          <a href={`tel:${inq.phone}`} className="flex items-center gap-1 hover:text-[#C5A059] transition">
-                            <Phone className="w-3 h-3 text-[#C5A059]" /> {inq.phone}
+                          <a href={`tel:${inq.phone}`} className="flex items-center gap-1.5 hover:text-[#755928] transition-colors font-mono tabular-nums">
+                            <Phone className="w-3.5 h-3.5 text-[#8E6B2A]" /> {inq.phone}
                           </a>
                         </div>
                       </div>
                       <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
-                        <span className="text-[10px] font-mono text-gray-500">
+                        <span className="text-xs font-mono tabular-nums text-[#5C6470]">
                           {new Date(inq.createdAt).toLocaleString()}
                         </span>
                         <button
@@ -738,25 +775,27 @@ export default function OwnerPortal({
                               onDeleteInquiry(inq.id);
                             }
                           }}
-                          className="p-1.5 rounded-lg bg-rose-950/20 border border-rose-500/30 text-rose-400 hover:bg-rose-900/40 hover:text-rose-300 transition-colors"
+                          className="p-2 rounded-md bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
                           title="Delete inquiry"
+                          aria-label={`Delete inquiry from ${inq.name}`}
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                     </div>
-                    <div className="p-3 bg-[#0D0D0D] rounded-lg border border-[#2D2D2D] text-xs text-gray-300 italic mb-3">
+
+                    <div className="p-4 bg-[#FAF8F3] rounded-lg border border-[#C8A45D]/30 text-sm text-[#1E242B] italic mb-4 leading-relaxed">
                       "{inq.message}"
                     </div>
 
-                    <div className="flex justify-end border-t border-[#2D2D2D] pt-2.5">
+                    <div className="flex justify-end pt-2 border-t border-[#C8A45D]/20">
                       <button
                         type="button"
                         onClick={() => openConvertModal(inq)}
-                        className="px-3.5 py-1.5 bg-gradient-to-r from-[#C5A059] to-[#E5C079] hover:from-[#d1ab63] hover:to-[#ebd08f] text-black rounded-lg text-xs font-bold transition flex items-center gap-1.5 shadow-md shadow-[#C5A059]/10 cursor-pointer"
+                        className="btn-gilded-gold px-4 py-2.5 text-xs uppercase flex items-center gap-2 min-h-[42px]"
                       >
-                        <Sparkles className="w-3.5 h-3.5" />
                         Convert to Booking (Owner Override)
+                        <ArrowRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
@@ -766,14 +805,14 @@ export default function OwnerPortal({
           </div>
         )}
 
-        {/* Tab 3: INSIGHTS & STATS */}
+        {/* Tab 4: INSIGHTS & STATS */}
         {activeTab === 'insights' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 animate-fadeIn">
             
             {/* Service Popularity breakdown */}
-            <div className="bg-[#121212] p-6 rounded-2xl border border-[#2D2D2D]">
-              <h3 className="text-lg font-serif text-white mb-4 flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#C5A059] animate-pulse" />
+            <div className="card-notary-gilded p-6 sm:p-7">
+              <h3 className="font-display text-lg font-bold text-[#11161F] mb-5 flex items-center gap-2">
+                <Award className="w-5 h-5 text-[#8E6B2A]" />
                 Popular Notary Acts
               </h3>
               
@@ -785,13 +824,15 @@ export default function OwnerPortal({
                   
                   return (
                     <div key={srv.id} className="space-y-1.5">
-                       <div className="flex justify-between items-center">
-                        <span className="font-medium text-gray-300">{srv.name}</span>
-                        <span className="font-mono text-[#C5A059] font-bold">{count} ({pct}%)</span>
+                      <div className="flex justify-between items-center">
+                        <span className="font-semibold text-[#1E242B]">{srv.name}</span>
+                        <span className="font-mono tabular-nums text-[#6E521F] font-bold">
+                          {count} ({pct}%)
+                        </span>
                       </div>
-                      <div className="w-full h-2 bg-[#0D0D0D] rounded-full overflow-hidden border border-[#2D2D2D]">
+                      <div className="w-full h-2.5 bg-[#EFEADF] rounded-full overflow-hidden border border-[#C8A45D]/30">
                         <div 
-                          className="h-full bg-gradient-to-r from-[#E5C079] to-[#C5A059] rounded-full transition-all duration-1000" 
+                          className="h-full bg-gradient-to-r from-[#A8833E] via-[#C8A45D] to-[#EAD196] rounded-full transition-all duration-700" 
                           style={{ width: `${pct}%` }}
                         ></div>
                       </div>
@@ -802,31 +843,37 @@ export default function OwnerPortal({
             </div>
 
             {/* General tips for Georgina */}
-            <div className="bg-[#121212] p-6 rounded-2xl border border-[#2D2D2D] space-y-4">
-              <h3 className="text-lg font-serif text-white flex items-center gap-2">
-                <MessageSquare className="w-4 h-4 text-[#C5A059]" />
-                Georgina's Business Intelligence
+            <div className="card-notary-gilded p-6 sm:p-7 space-y-4">
+              <h3 className="font-display text-lg font-bold text-[#11161F] flex items-center gap-2">
+                <MessageSquare className="w-5 h-5 text-[#8E6B2A]" />
+                Georgina's Business Notes
               </h3>
               
-              <div className="space-y-3.5 text-xs text-gray-300 leading-relaxed">
-                <div className="p-3 bg-[#C5A059]/5 rounded-xl border border-[#2D2D2D]">
-                  <span className="font-serif font-bold text-[#C5A059] block mb-0.5">🌟 Travel Bracket Optimization</span>
-                  <p className="text-[11px] text-gray-400">
-                    Your 11-20 miles and 21-30 miles slots are the most requested. Keep travel bags organized with seals, blank Florida acknowledgment certificates, and jurat sheets.
+              <div className="space-y-3.5 text-xs text-[#3A424E] leading-relaxed">
+                <div className="p-4 bg-[#FAF8F3] rounded-lg border border-[#C8A45D]/30">
+                  <span className="font-display font-bold text-[#6E521F] block mb-1">
+                    Travel Bracket Optimization
+                  </span>
+                  <p className="text-xs text-[#4A5360]">
+                    Keep travel bags stocked with seals, blank Florida acknowledgment certificates, and jurat sheets for rapid mobile dispatch across the 11–30 mile radius.
                   </p>
                 </div>
                 
-                <div className="p-3 bg-[#C5A059]/5 rounded-xl border border-[#2D2D2D]">
-                  <span className="font-serif font-bold text-[#C5A059] block mb-0.5">💻 Remote Online Notarization (RON) Advantage</span>
-                  <p className="text-[11px] text-gray-400">
-                    With RON acts billing at $25 per seal under Florida statute, consider promoting your RON link via email follow-ups to save travel time.
+                <div className="p-4 bg-[#FAF8F3] rounded-lg border border-[#C8A45D]/30">
+                  <span className="font-display font-bold text-[#6E521F] block mb-1">
+                    Negotiated Travel Fee Records
+                  </span>
+                  <p className="text-xs text-[#4A5360]">
+                    Use the Edit Fee control on any confirmed appointment card to update agreed-upon mobile travel fees so revenue totals remain accurate.
                   </p>
                 </div>
 
-                <div className="p-3 bg-[#C5A059]/5 rounded-xl border border-[#2D2D2D]">
-                  <span className="font-serif font-bold text-[#C5A059] block mb-0.5">🔒 Statute Compliance Reminder</span>
-                  <p className="text-[11px] text-gray-400">
-                    Ensure the notary journal remains up to date. This administrative applet saves your data locally in your browser cache.
+                <div className="p-4 bg-[#FAF8F3] rounded-lg border border-[#C8A45D]/30">
+                  <span className="font-display font-bold text-[#6E521F] block mb-1">
+                    Statute Compliance Reminder
+                  </span>
+                  <p className="text-xs text-[#4A5360]">
+                    Keep your official notary journal current alongside this live-synced administrative portal for Chapter 117 audit readiness.
                   </p>
                 </div>
               </div>
@@ -837,43 +884,49 @@ export default function OwnerPortal({
 
         {/* Tab 5: OWNER SECURITY SETTINGS */}
         {activeTab === 'settings' && (
-          <div className="max-w-md mx-auto bg-[#121212] p-6 rounded-2xl border border-[#2D2D2D] space-y-6 animate-fadeIn">
+          <div className="max-w-md mx-auto card-notary-gilded p-7 sm:p-8 space-y-6 animate-fadeIn">
             <div>
-              <h3 className="text-lg font-serif text-white mb-1 flex items-center gap-2">
-                <Key className="w-4 h-4 text-[#C5A059]" />
+              <h3 className="font-display text-xl font-bold text-[#11161F] mb-1 flex items-center gap-2">
+                <Key className="w-5 h-5 text-[#8E6B2A]" />
                 Owner Account Security Settings
               </h3>
-              <p className="text-xs text-gray-400">Update the login username and password required to access your administrative portal.</p>
+              <p className="text-xs sm:text-sm text-[#4A5360]">
+                Update the login username and password required to access your administrative portal.
+              </p>
             </div>
 
             <div className="space-y-4">
               <div className="space-y-1.5">
-                <label className="text-xs text-gray-300 font-semibold block">Portal Username</label>
+                <label className="text-xs text-[#1E242B] font-semibold uppercase tracking-wider block">
+                  Portal Username
+                </label>
                 <input
                   type="text"
                   placeholder="Username"
                   value={usernameInput}
                   onChange={(e) => setUsernameInput(e.target.value)}
-                  className="w-full py-2.5 px-3.5 bg-[#0D0D0D] border border-[#2D2D2D] focus:border-[#C5A059] focus:ring-1 focus:ring-[#C5A059] rounded-xl text-sm font-mono text-white outline-none"
+                  className="input-vellum w-full py-2.5 px-3.5 text-sm font-mono min-h-[44px]"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs text-gray-300 font-semibold block">Portal Password</label>
+                <label className="text-xs text-[#1E242B] font-semibold uppercase tracking-wider block">
+                  Portal Password
+                </label>
                 <input
                   type="text"
                   placeholder="Password"
                   value={passwordInput}
                   onChange={(e) => setPasswordInput(e.target.value)}
-                  className="w-full py-2.5 px-3.5 bg-[#0D0D0D] border border-[#2D2D2D] focus:border-[#C5A059] focus:ring-1 focus:ring-[#C5A059] rounded-xl text-sm font-mono text-white outline-none"
+                  className="input-vellum w-full py-2.5 px-3.5 text-sm font-mono min-h-[44px]"
                 />
               </div>
 
               {settingsMsg && (
-                <div className={`p-3 rounded-xl text-xs border ${
+                <div className={`p-3 rounded-lg text-xs font-medium border ${
                   settingsMsg.type === 'success' 
-                    ? 'bg-emerald-950/20 border-emerald-500/25 text-emerald-400' 
-                    : 'bg-red-950/20 border-red-500/25 text-red-400'
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900' 
+                    : 'bg-rose-50 border-rose-300 text-rose-900'
                 }`}>
                   {settingsMsg.text}
                 </div>
@@ -882,7 +935,7 @@ export default function OwnerPortal({
               <button
                 type="button"
                 onClick={handleSaveCredentials}
-                className="w-full py-3 bg-gradient-to-r from-[#C5A059] to-[#E5C079] hover:from-[#d1ab63] hover:to-[#ebd08f] text-black font-serif font-bold rounded-xl text-xs tracking-wider transition-all cursor-pointer active:scale-98"
+                className="btn-gilded-gold w-full py-3 text-xs uppercase min-h-[46px]"
               >
                 Save New Credentials
               </button>
@@ -894,17 +947,22 @@ export default function OwnerPortal({
 
       {/* MODAL 1: EDIT / NEGOTIATE TRAVEL FEE */}
       {editingFeeBooking && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn">
-          <div className="bg-[#121212] border border-[#2D2D2D] rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-5">
-            <div className="flex justify-between items-center border-b border-[#2D2D2D] pb-3">
+        <div className="fixed inset-0 z-50 bg-[#0A0D14]/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn">
+          <div className="card-notary-gilded max-w-md w-full p-6 sm:p-7 space-y-5">
+            <div className="flex justify-between items-start border-b border-[#C8A45D]/25 pb-3.5">
               <div>
-                <h3 className="font-serif font-bold text-white text-lg">Edit / Negotiate Fee</h3>
-                <p className="text-xs text-gray-400">Appointment {editingFeeBooking.id} • {editingFeeBooking.clientName}</p>
+                <h3 className="font-display font-bold text-[#11161F] text-lg">
+                  Edit / Negotiate Fee
+                </h3>
+                <p className="text-xs text-[#5C6470] mt-0.5">
+                  Appointment {editingFeeBooking.id} · {editingFeeBooking.clientName}
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setEditingFeeBooking(null)}
-                className="text-gray-400 hover:text-white p-1"
+                className="text-[#5C6470] hover:text-[#11161F] p-1.5 cursor-pointer"
+                aria-label="Close modal"
               >
                 ✕
               </button>
@@ -912,46 +970,54 @@ export default function OwnerPortal({
 
             <div className="space-y-4 text-xs">
               <div className="space-y-1.5">
-                <label className="text-gray-300 font-semibold block">Notary Fee ($)</label>
+                <label className="text-[#1E242B] font-semibold uppercase tracking-wider block">
+                  Notary Fee ($)
+                </label>
                 <input
                   type="number"
                   min="0"
                   value={editNotaryFee}
                   onChange={(e) => setEditNotaryFee(Number(e.target.value) || 0)}
-                  className="w-full py-2.5 px-3.5 bg-[#0D0D0D] border border-[#2D2D2D] focus:border-[#C5A059] rounded-xl text-sm font-mono text-white outline-none"
+                  className="input-vellum w-full py-2.5 px-3.5 text-sm font-mono tabular-nums min-h-[44px]"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-gray-300 font-semibold block">Negotiated Travel Fee ($)</label>
+                <label className="text-[#1E242B] font-semibold uppercase tracking-wider block">
+                  Negotiated Travel Fee ($)
+                </label>
                 <input
                   type="number"
                   min="0"
                   value={editTravelFee}
                   onChange={(e) => setEditTravelFee(Number(e.target.value) || 0)}
-                  className="w-full py-2.5 px-3.5 bg-[#0D0D0D] border border-[#2D2D2D] focus:border-[#C5A059] rounded-xl text-sm font-mono text-white outline-none"
+                  className="input-vellum w-full py-2.5 px-3.5 text-sm font-mono tabular-nums min-h-[44px]"
                 />
-                <p className="text-[10px] text-gray-500">Travel fees are negotiated and agreed upon in advance with client.</p>
+                <p className="text-[11px] text-[#5C6470]">
+                  Travel fees are negotiated and agreed upon in advance with the client.
+                </p>
               </div>
 
-              <div className="p-3 bg-[#0D0D0D] rounded-xl border border-[#2D2D2D] flex justify-between items-center">
-                <span className="text-gray-400 font-medium">New Total Fee:</span>
-                <span className="font-mono font-bold text-lg text-[#C5A059]">${editNotaryFee + editTravelFee}.00</span>
+              <div className="p-3.5 bg-[#11161F] text-[#F7F4EC] rounded-lg border border-[#C8A45D]/40 flex justify-between items-center">
+                <span className="text-[#CFD5DF] font-medium">New Total Fee:</span>
+                <span className="font-mono tabular-nums font-bold text-lg text-[#F5E2AC]">
+                  ${editNotaryFee + editTravelFee}.00
+                </span>
               </div>
             </div>
 
-            <div className="flex gap-2 justify-end pt-2 border-t border-[#2D2D2D]">
+            <div className="flex gap-2.5 justify-end pt-3 border-t border-[#C8A45D]/25">
               <button
                 type="button"
                 onClick={() => setEditingFeeBooking(null)}
-                className="px-4 py-2 rounded-xl bg-gray-800 text-gray-300 hover:bg-gray-700 text-xs transition"
+                className="px-4 py-2.5 rounded-md bg-white border border-[#D8CEB8] text-[#3A424E] hover:bg-[#FAF8F3] text-xs font-semibold transition cursor-pointer min-h-[40px]"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleSaveFeeEdit}
-                className="px-4 py-2 rounded-xl bg-[#C5A059] hover:bg-[#d1ab63] text-black font-bold text-xs transition"
+                className="btn-gilded-gold px-5 py-2.5 text-xs uppercase min-h-[40px]"
               >
                 Save Fee
               </button>
@@ -962,20 +1028,22 @@ export default function OwnerPortal({
 
       {/* MODAL 2: CONVERT INQUIRY TO BOOKING (OWNER OVERRIDE) */}
       {convertingInquiry && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto animate-fadeIn">
-          <div className="bg-[#121212] border border-[#2D2D2D] rounded-2xl max-w-lg w-full p-6 shadow-2xl my-8 space-y-4">
-            <div className="flex justify-between items-center border-b border-[#2D2D2D] pb-3">
+        <div className="fixed inset-0 z-50 bg-[#0A0D14]/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto animate-fadeIn">
+          <div className="card-notary-gilded max-w-lg w-full p-6 sm:p-7 my-8 space-y-4">
+            <div className="flex justify-between items-start border-b border-[#C8A45D]/25 pb-3.5">
               <div>
-                <h3 className="font-serif font-bold text-white text-lg flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[#C5A059]" />
+                <h3 className="font-display font-bold text-[#11161F] text-lg">
                   Convert Inquiry to Booking
                 </h3>
-                <p className="text-xs text-gray-400">Owner override: approve any time, date, & custom travel fee.</p>
+                <p className="text-xs text-[#5C6470] mt-0.5">
+                  Owner override: approve any time, date, & custom travel fee.
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setConvertingInquiry(null)}
-                className="text-gray-400 hover:text-white p-1"
+                className="text-[#5C6470] hover:text-[#11161F] p-1.5 cursor-pointer"
+                aria-label="Close modal"
               >
                 ✕
               </button>
@@ -984,42 +1052,42 @@ export default function OwnerPortal({
             <div className="space-y-3.5 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-gray-400 font-medium">Client Name</label>
+                  <label className="text-[#1E242B] font-semibold">Client Name</label>
                   <input
                     type="text"
                     value={convName}
                     onChange={(e) => setConvName(e.target.value)}
-                    className="w-full p-2 bg-[#0D0D0D] border border-[#2D2D2D] focus:border-[#C5A059] rounded-lg text-white"
+                    className="input-vellum w-full p-2.5 text-sm min-h-[42px]"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-gray-400 font-medium">Client Phone</label>
+                  <label className="text-[#1E242B] font-semibold">Client Phone</label>
                   <input
                     type="text"
                     value={convPhone}
                     onChange={(e) => setConvPhone(e.target.value)}
-                    className="w-full p-2 bg-[#0D0D0D] border border-[#2D2D2D] focus:border-[#C5A059] rounded-lg text-white font-mono"
+                    className="input-vellum w-full p-2.5 text-sm font-mono min-h-[42px]"
                   />
                 </div>
               </div>
 
               <div className="space-y-1">
-                <label className="text-gray-400 font-medium">Client Email</label>
+                <label className="text-[#1E242B] font-semibold">Client Email</label>
                 <input
                   type="email"
                   value={convEmail}
                   onChange={(e) => setConvEmail(e.target.value)}
-                  className="w-full p-2 bg-[#0D0D0D] border border-[#2D2D2D] focus:border-[#C5A059] rounded-lg text-white"
+                  className="input-vellum w-full p-2.5 text-sm min-h-[42px]"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-gray-400 font-medium">Notary Act</label>
+                  <label className="text-[#1E242B] font-semibold">Notary Act</label>
                   <select
                     value={convServiceId}
                     onChange={(e) => setConvServiceId(e.target.value)}
-                    className="w-full p-2 bg-[#0D0D0D] border border-[#2D2D2D] focus:border-[#C5A059] rounded-lg text-white"
+                    className="input-vellum w-full p-2.5 text-sm min-h-[42px]"
                   >
                     {NOTARY_SERVICES.map(s => (
                       <option key={s.id} value={s.id}>{s.name} (${s.fee})</option>
@@ -1027,103 +1095,104 @@ export default function OwnerPortal({
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <label className="text-gray-400 font-medium">Quantity / Seals</label>
+                  <label className="text-[#1E242B] font-semibold">Quantity / Seals</label>
                   <input
                     type="number"
                     min="1"
                     value={convQuantity}
                     onChange={(e) => setConvQuantity(Number(e.target.value) || 1)}
-                    className="w-full p-2 bg-[#0D0D0D] border border-[#2D2D2D] focus:border-[#C5A059] rounded-lg text-white font-mono"
+                    className="input-vellum w-full p-2.5 text-sm font-mono tabular-nums min-h-[42px]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-gray-400 font-medium">Date (Owner Override)</label>
+                  <label className="text-[#1E242B] font-semibold">Date (Owner Override)</label>
                   <input
                     type="date"
                     value={convDate}
                     onChange={(e) => setConvDate(e.target.value)}
-                    className="w-full p-2 bg-[#0D0D0D] border border-[#2D2D2D] focus:border-[#C5A059] rounded-lg text-white font-mono"
+                    className="input-vellum w-full p-2.5 text-sm font-mono min-h-[42px]"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-gray-400 font-medium">Time Slot (Owner Override)</label>
+                  <label className="text-[#1E242B] font-semibold">Time Slot (Owner Override)</label>
                   <input
                     type="text"
                     placeholder="e.g. 2:00 PM"
                     value={convTimeSlot}
                     onChange={(e) => setConvTimeSlot(e.target.value)}
-                    className="w-full p-2 bg-[#0D0D0D] border border-[#2D2D2D] focus:border-[#C5A059] rounded-lg text-white font-mono"
+                    className="input-vellum w-full p-2.5 text-sm font-mono min-h-[42px]"
                   />
                 </div>
               </div>
 
               <div className="space-y-1">
-                <label className="text-gray-400 font-medium">Signing Location / Address</label>
+                <label className="text-[#1E242B] font-semibold">Signing Location / Address</label>
                 <input
                   type="text"
                   placeholder="Full street address"
                   value={convAddress}
                   onChange={(e) => setConvAddress(e.target.value)}
-                  className="w-full p-2 bg-[#0D0D0D] border border-[#2D2D2D] focus:border-[#C5A059] rounded-lg text-white"
+                  className="input-vellum w-full p-2.5 text-sm min-h-[42px]"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-gray-400 font-medium">Notary Fee ($)</label>
+                  <label className="text-[#1E242B] font-semibold">Notary Fee ($)</label>
                   <input
                     type="number"
                     min="0"
                     value={convNotaryFee}
                     onChange={(e) => setConvNotaryFee(Number(e.target.value) || 0)}
-                    className="w-full p-2 bg-[#0D0D0D] border border-[#2D2D2D] focus:border-[#C5A059] rounded-lg text-white font-mono"
+                    className="input-vellum w-full p-2.5 text-sm font-mono tabular-nums min-h-[42px]"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-gray-400 font-medium">Agreed Travel Fee ($)</label>
+                  <label className="text-[#1E242B] font-semibold">Agreed Travel Fee ($)</label>
                   <input
                     type="number"
                     min="0"
                     value={convTravelFee}
                     onChange={(e) => setConvTravelFee(Number(e.target.value) || 0)}
-                    className="w-full p-2 bg-[#0D0D0D] border border-[#2D2D2D] focus:border-[#C5A059] rounded-lg text-white font-mono"
+                    className="input-vellum w-full p-2.5 text-sm font-mono tabular-nums min-h-[42px]"
                   />
                 </div>
               </div>
 
-              <div className="p-3 bg-[#0D0D0D] rounded-xl border border-[#2D2D2D] flex justify-between items-center">
-                <span className="text-gray-400 font-medium">Confirmed Total Revenue:</span>
-                <span className="font-mono font-bold text-lg text-[#C5A059]">${convNotaryFee + convTravelFee}.00</span>
+              <div className="p-3.5 bg-[#11161F] text-[#F7F4EC] rounded-lg border border-[#C8A45D]/40 flex justify-between items-center">
+                <span className="text-[#CFD5DF] font-medium">Confirmed Total Revenue:</span>
+                <span className="font-mono tabular-nums font-bold text-lg text-[#F5E2AC]">
+                  ${convNotaryFee + convTravelFee}.00
+                </span>
               </div>
 
               <div className="space-y-1">
-                <label className="text-gray-400 font-medium">Notes / Client Request</label>
+                <label className="text-[#1E242B] font-semibold">Notes / Client Request</label>
                 <textarea
                   rows={2}
                   value={convNotes}
                   onChange={(e) => setConvNotes(e.target.value)}
-                  className="w-full p-2 bg-[#0D0D0D] border border-[#2D2D2D] focus:border-[#C5A059] rounded-lg text-white text-xs"
+                  className="input-vellum w-full p-2.5 text-xs"
                 />
               </div>
             </div>
 
-            <div className="flex gap-2 justify-end pt-3 border-t border-[#2D2D2D]">
+            <div className="flex gap-2.5 justify-end pt-3 border-t border-[#C8A45D]/25">
               <button
                 type="button"
                 onClick={() => setConvertingInquiry(null)}
-                className="px-4 py-2 rounded-xl bg-gray-800 text-gray-300 hover:bg-gray-700 text-xs transition"
+                className="px-4 py-2.5 rounded-md bg-white border border-[#D8CEB8] text-[#3A424E] hover:bg-[#FAF8F3] text-xs font-semibold transition cursor-pointer min-h-[42px]"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleConfirmConvertInquiry}
-                className="px-5 py-2 rounded-xl bg-gradient-to-r from-[#C5A059] to-[#E5C079] text-black font-bold text-xs transition shadow-lg shadow-[#C5A059]/20 flex items-center gap-1.5 cursor-pointer"
+                className="btn-gilded-gold px-5 py-2.5 text-xs uppercase flex items-center gap-1.5 min-h-[42px]"
               >
-                <Sparkles className="w-3.5 h-3.5" />
                 Confirm & Create Booking
               </button>
             </div>

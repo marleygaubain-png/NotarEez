@@ -282,34 +282,35 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0A0A0A] text-gray-100 flex flex-col font-sans selection:bg-[#C5A059] selection:text-black scroll-smooth">
+    <div className="min-h-screen bg-[#FAF8F3] text-[#1E242B] flex flex-col font-sans selection:bg-[#C8A45D] selection:text-[#11161F] scroll-smooth">
       
-      {/* Dynamic Header Toolbar */}
-      <header className="sticky top-0 z-50 bg-[#0A0A0A]/90 backdrop-blur-md border-b border-[#2D2D2D]">
-        <div className="max-w-6xl mx-auto px-4 md:px-8 h-16 flex items-center justify-between">
+      {/* Executive Midnight Notary Ink Header */}
+      <header className="sticky top-0 z-50 bg-[#11161F]/95 backdrop-blur-md border-b border-[#C8A45D]/35 shadow-[0_6px_24px_rgba(10,13,20,0.35)]">
+        <div className="max-w-6xl mx-auto px-4 md:px-8 h-16 flex items-center justify-between gap-8">
           
-          {/* Logo brand label */}
+          {/* Zone 1: 3D Gold Medallion & Single-Line Brand Wordmark */}
           <button 
             type="button"
             onClick={() => setActiveTab('home')}
-            className="flex items-center gap-2.5 group text-left cursor-pointer"
+            className="flex items-center gap-3 group text-left cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#EAD196] focus-visible:outline-offset-4 rounded"
           >
-            <img 
-              src={notaryLogo} 
-              alt="NotarEez Logo" 
-              className="w-9 h-9 rounded-full border border-[#C5A059]/40 object-cover shadow-sm shadow-[#C5A059]/10" 
-              referrerPolicy="no-referrer"
-            />
-            <div className="leading-none">
-              <span className="font-serif font-black text-sm tracking-widest text-white uppercase group-hover:text-[#C5A059] transition">
-                Notar<span className="text-[#C5A059]">Eez</span>
+            <span className="emblem-medallion w-10 h-10 shrink-0 block transition-transform duration-200 group-hover:scale-105">
+              <span className="emblem-medallion-inner w-full h-full block">
+                <img 
+                  src={notaryLogo} 
+                  alt="NotarEez 3D Gold Medallion" 
+                  className="w-full h-full object-cover" 
+                  referrerPolicy="no-referrer"
+                />
               </span>
-              <span className="block text-[8px] text-gray-500 uppercase tracking-widest mt-0.5">Signing Services</span>
-            </div>
+            </span>
+            <span className="font-display font-bold text-lg tracking-[0.14em] text-[#F7F4EC] uppercase group-hover:text-[#F5E2AC] transition-colors">
+              Notar<span className="text-[#EAD196]">Eez</span>
+            </span>
           </button>
 
-          {/* Desktop Nav options */}
-          <nav className="hidden md:flex items-center gap-6 text-xs uppercase tracking-wider font-semibold">
+          {/* Zone 2: Clean Typography Nav Links */}
+          <nav className="hidden md:flex items-center gap-7 text-xs uppercase tracking-[0.14em] font-semibold">
             {[
               { id: 'home', label: 'Home' },
               { id: 'rates', label: 'Rates' },
@@ -321,10 +322,10 @@ export default function App() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id as any)}
-                className={`transition uppercase tracking-wider text-xs font-semibold pb-1 border-b-2 cursor-pointer ${
+                className={`whitespace-nowrap shrink-0 py-1.5 border-b-2 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#EAD196] focus-visible:outline-offset-4 ${
                   activeTab === tab.id
-                    ? 'text-[#C5A059] border-[#C5A059]'
-                    : 'text-gray-400 hover:text-white border-transparent'
+                    ? 'text-[#F5E2AC] border-[#C8A45D]'
+                    : 'text-[#C8CDD6] hover:text-[#F7F4EC] border-transparent hover:border-[#C8A45D]/40'
                 }`}
               >
                 {tab.label}
@@ -332,36 +333,22 @@ export default function App() {
             ))}
           </nav>
 
-          {/* Action triggers */}
-          <div className="flex items-center gap-3">
+          {/* Zone 3: Single Primary 3D Gilded CTA */}
+          <div className="flex items-center shrink-0">
             <button 
               type="button"
               onClick={() => setActiveTab('book')}
-              className="hidden sm:inline-block px-4 py-1.5 bg-[#C5A059]/10 hover:bg-[#C5A059] hover:text-black text-[#C5A059] border border-[#C5A059]/20 rounded-full text-xs font-semibold tracking-wide transition-all cursor-pointer"
+              className="btn-gilded-gold px-4 py-2 text-[11px] uppercase whitespace-nowrap shrink-0"
             >
               Book Georgina
-            </button>
-
-            {/* Backoffice Dashboard Toggle */}
-            <button
-              type="button"
-              onClick={() => setActiveTab(activeTab === 'owner' ? 'home' : 'owner')}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold tracking-wide transition-all flex items-center gap-1.5 cursor-pointer ${
-                activeTab === 'owner' 
-                  ? 'bg-[#C5A059] text-black shadow-md shadow-[#C5A059]/10' 
-                  : 'bg-[#0D0D0D] text-[#C5A059] border border-[#2D2D2D] hover:border-[#C5A059]/40'
-              }`}
-            >
-              <Shield className="w-3.5 h-3.5" />
-              {activeTab === 'owner' ? 'Close Portal' : 'Owner Portal'}
             </button>
           </div>
 
         </div>
       </header>
 
-      {/* Mobile Tab Navigation */}
-      <div className="md:hidden sticky top-16 z-40 bg-[#0D0D0D]/95 backdrop-blur-md border-b border-[#2D2D2D] py-2.5 px-4 flex justify-around items-center">
+      {/* Compact Mobile Tab Navigation */}
+      <div className="md:hidden sticky top-16 z-40 bg-[#151C28]/95 backdrop-blur-md border-b border-[#C8A45D]/25 px-2 flex justify-around items-center">
         {[
           { id: 'home', label: 'Home' },
           { id: 'rates', label: 'Rates' },
@@ -373,10 +360,10 @@ export default function App() {
             key={tab.id}
             type="button"
             onClick={() => setActiveTab(tab.id as any)}
-            className={`text-[11px] uppercase tracking-widest font-bold py-1.5 px-3 rounded-lg transition-all cursor-pointer ${
+            className={`min-h-[44px] px-2.5 text-[11px] uppercase tracking-[0.1em] font-semibold border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === tab.id
-                ? 'text-[#C5A059] bg-[#C5A059]/10'
-                : 'text-gray-400'
+                ? 'text-[#F5E2AC] border-[#C8A45D]'
+                : 'text-[#B4BCC9] border-transparent'
             }`}
           >
             {tab.label}
@@ -434,45 +421,59 @@ export default function App() {
         </div>
       </main>
 
-      {/* Page Footer */}
-      <footer className="bg-[#0D0D0D] py-12 px-4 border-t border-[#2D2D2D]">
-        <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6 text-center md:text-left">
-          
-          <div className="space-y-1">
-            <h4 className="font-serif font-black text-white text-base tracking-widest uppercase">
-              Notar<span className="text-[#C5A059]">Eez</span>
-            </h4>
-            <p className="text-[10px] text-gray-500 uppercase tracking-widest">
-              Professional • Reliable • Convenient Mobile Notary Services
-            </p>
-          </div>
-
-          <div className="text-[11px] text-gray-400 max-w-sm space-y-1.5">
-            <p>
-              © {new Date().getFullYear()} NotarEez Signing Services. All Rights Reserved.
-            </p>
-            <p className="text-[10px] text-gray-500">
-              Notary public services are performed in accordance with Chapter 117 of the Florida Statutes. Travel fees are negotiated and agreed upon in advance.
-            </p>
-          </div>
-
-          <div className="flex flex-col items-center md:items-end gap-2.5 text-xs">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('owner');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="text-[10px] text-gray-500 hover:text-[#C5A059] uppercase tracking-widest transition-colors font-bold cursor-pointer flex items-center gap-1"
-            >
-              🔒 Administrative Owner Portal
-            </button>
-            <div className="flex items-center gap-1.5 justify-center md:justify-end text-xs text-[#C5A059] font-serif italic">
-              <span>Notarizing Made Eez.</span>
-              <span>❤️</span>
+      {/* Executive Midnight Notary Ink Footer */}
+      <footer className="bg-[#11161F] text-[#E6E1D6] py-12 px-4 md:px-8 border-t border-[#C8A45D]/35">
+        <div className="max-w-6xl mx-auto">
+          <div className="flex flex-col md:flex-row items-center justify-between gap-8 text-center md:text-left">
+            
+            <div className="flex flex-col sm:flex-row items-center gap-4">
+              <span className="emblem-medallion w-12 h-12 shrink-0 block">
+                <span className="emblem-medallion-inner w-full h-full block">
+                  <img 
+                    src={notaryLogo} 
+                    alt="NotarEez Official Seal" 
+                    className="w-full h-full object-cover" 
+                    referrerPolicy="no-referrer"
+                  />
+                </span>
+              </span>
+              <div className="space-y-1">
+                <h4 className="font-display font-bold text-[#F7F4EC] text-base tracking-[0.16em] uppercase">
+                  Notar<span className="text-[#EAD196]">Eez</span>
+                </h4>
+                <p className="text-[11px] text-[#B8C0CC] tracking-[0.12em] uppercase">
+                  Professional · Reliable · Convenient Mobile Notary
+                </p>
+              </div>
             </div>
-          </div>
 
+            <div className="text-xs text-[#C6CCD6] max-w-md space-y-1.5">
+              <p className="font-medium text-[#F7F4EC]">
+                © {new Date().getFullYear()} NotarEez Signing Services. All Rights Reserved.
+              </p>
+              <p className="text-[11px] text-[#9BA4B2] leading-relaxed">
+                Notary public services are performed in accordance with Chapter 117 of the Florida Statutes. Travel fees are negotiated and agreed upon in advance.
+              </p>
+            </div>
+
+            <div className="flex flex-col items-center md:items-end gap-2.5 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('owner');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="text-[11px] text-[#C8CDD6] hover:text-[#F5E2AC] uppercase tracking-[0.14em] transition-colors font-semibold cursor-pointer flex items-center gap-1.5 min-h-[36px]"
+              >
+                <Shield className="w-3.5 h-3.5 text-[#C8A45D]" />
+                Administrative Owner Portal
+              </button>
+              <p className="font-editorial italic text-base text-[#EAD196]">
+                Notarizing Made Eez.
+              </p>
+            </div>
+
+          </div>
         </div>
       </footer>
 
