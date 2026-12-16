@@ -43,7 +43,7 @@ export default function OwnerLoginScreen({
   };
 
   return (
-    <div className="min-h-[82vh] bg-midnight-hero flex items-center justify-center px-4 py-14 relative overflow-hidden font-sans">
+    <div className="min-h-screen bg-midnight-hero flex items-center justify-center px-4 py-14 relative overflow-hidden font-sans">
       <div className="w-full max-w-md card-midnight-gilded p-8 sm:p-9 relative z-10">
         
         {/* Back Button to Customer Site */}

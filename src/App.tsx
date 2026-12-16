@@ -13,6 +13,12 @@ import notaryLogo from './assets/images/notary_logo_1785623795805.jpg';
 import { db } from './lib/firebase';
 import { collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 
+const isOwnerHash = () => {
+  if (typeof window === 'undefined') return false;
+  const normalized = window.location.hash.toLowerCase().replace(/^#\/?/, '').split(/[/?#]/)[0];
+  return normalized === 'owner';
+};
+
 export default function App() {
   const [syncError, setSyncError] = useState<string | null>(null);
   const [isSynced, setIsSynced] = useState<boolean>(false);
@@ -44,7 +50,8 @@ export default function App() {
     }
   });
 
-  const [activeTab, setActiveTab] = useState<'home' | 'rates' | 'book' | 'contact' | 'owner'>('home');
+  const [activeTab, setActiveTab] = useState<'home' | 'rates' | 'book' | 'contact'>('home');
+  const [isOwnerRoute, setIsOwnerRoute] = useState<boolean>(() => isOwnerHash());
   const [isOwnerMode, setIsOwnerMode] = useState<boolean>(false);
 
   const [ownerUsername, setOwnerUsername] = useState<string>(() => {
@@ -53,6 +60,29 @@ export default function App() {
   const [ownerPassword, setOwnerPassword] = useState<string>(() => {
     return localStorage.getItem('notareez_owner_password') || '2406Talon';
   });
+
+  // Listen for URL hash changes to toggle the standalone /#owner portal route
+  useEffect(() => {
+    const handleRouteChange = () => {
+      const onOwner = isOwnerHash();
+      setIsOwnerRoute(onOwner);
+      if (!onOwner) {
+        setIsOwnerMode(false);
+      }
+    };
+    window.addEventListener('hashchange', handleRouteChange);
+    window.addEventListener('popstate', handleRouteChange);
+    return () => {
+      window.removeEventListener('hashchange', handleRouteChange);
+      window.removeEventListener('popstate', handleRouteChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    document.title = isOwnerRoute
+      ? 'NotarEez — Owner Portal'
+      : 'NotarEez Signing Services — Mobile Notary Public';
+  }, [isOwnerRoute]);
 
   // Push local-only bookings and inquiries to Firestore once on mount
   useEffect(() => {
@@ -164,7 +194,16 @@ export default function App() {
 
   const handleOwnerSignOut = () => {
     setIsOwnerMode(false);
+  };
+
+  const handleExitOwnerRoute = () => {
+    setIsOwnerMode(false);
+    setIsOwnerRoute(false);
     setActiveTab('home');
+    if (window.location.hash) {
+      window.history.pushState(null, '', window.location.pathname + window.location.search);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleCredentialsChange = async (newUsername: string, newPassword: string) => {
@@ -281,6 +320,39 @@ export default function App() {
     }
   };
 
+  if (isOwnerRoute) {
+    return (
+      <div className="min-h-screen bg-[#FAF8F3] text-[#1E242B] flex flex-col font-sans selection:bg-[#C8A45D] selection:text-[#11161F] scroll-smooth">
+        {isOwnerMode ? (
+          <OwnerPortal
+            bookings={bookings}
+            inquiries={inquiries}
+            onStatusChange={handleStatusChange}
+            onDeleteBooking={handleDeleteBooking}
+            onDeleteInquiry={handleDeleteInquiry}
+            onUpdateBookingFee={handleUpdateBookingFee}
+            onConvertInquiryToBooking={handleConvertInquiryToBooking}
+            schedule={schedule}
+            onScheduleChange={handleScheduleChange}
+            onSignOut={handleOwnerSignOut}
+            currentUsername={ownerUsername}
+            currentPassword={ownerPassword}
+            onCredentialsChange={handleCredentialsChange}
+            isSynced={isSynced}
+            syncError={syncError}
+          />
+        ) : (
+          <OwnerLoginScreen
+            storedUsername={ownerUsername}
+            storedPassword={ownerPassword}
+            onSuccess={handleOwnerLoginSuccess}
+            onBackToSite={handleExitOwnerRoute}
+          />
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#FAF8F3] text-[#1E242B] flex flex-col font-sans selection:bg-[#C8A45D] selection:text-[#11161F] scroll-smooth">
       
@@ -315,8 +387,7 @@ export default function App() {
               { id: 'home', label: 'Home' },
               { id: 'rates', label: 'Rates' },
               { id: 'book', label: 'Book Online' },
-              { id: 'contact', label: 'Contact' },
-              { id: 'owner', label: 'Owner Portal' }
+              { id: 'contact', label: 'Contact' }
             ].map(tab => (
               <button
                 key={tab.id}
@@ -353,8 +424,7 @@ export default function App() {
           { id: 'home', label: 'Home' },
           { id: 'rates', label: 'Rates' },
           { id: 'book', label: 'Book' },
-          { id: 'contact', label: 'Contact' },
-          { id: 'owner', label: 'Owner' }
+          { id: 'contact', label: 'Contact' }
         ].map(tab => (
           <button
             key={tab.id}
@@ -389,34 +459,6 @@ export default function App() {
           )}
           {activeTab === 'contact' && (
             <ContactSection onInquiryCreated={handleInquiryCreated} />
-          )}
-          {activeTab === 'owner' && (
-            isOwnerMode ? (
-              <OwnerPortal 
-                bookings={bookings}
-                inquiries={inquiries}
-                onStatusChange={handleStatusChange}
-                onDeleteBooking={handleDeleteBooking}
-                onDeleteInquiry={handleDeleteInquiry}
-                onUpdateBookingFee={handleUpdateBookingFee}
-                onConvertInquiryToBooking={handleConvertInquiryToBooking}
-                schedule={schedule}
-                onScheduleChange={handleScheduleChange}
-                onSignOut={handleOwnerSignOut}
-                currentUsername={ownerUsername}
-                currentPassword={ownerPassword}
-                onCredentialsChange={handleCredentialsChange}
-                isSynced={isSynced}
-                syncError={syncError}
-              />
-            ) : (
-              <OwnerLoginScreen 
-                storedUsername={ownerUsername}
-                storedPassword={ownerPassword}
-                onSuccess={handleOwnerLoginSuccess}
-                onBackToSite={() => setActiveTab('home')}
-              />
-            )
           )}
         </div>
       </main>
@@ -456,21 +498,16 @@ export default function App() {
               </p>
             </div>
 
-            <div className="flex flex-col items-center md:items-end gap-2.5 text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('owner');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className="text-[11px] text-[#C8CDD6] hover:text-[#F5E2AC] uppercase tracking-[0.14em] transition-colors font-semibold cursor-pointer flex items-center gap-1.5 min-h-[36px]"
-              >
-                <Shield className="w-3.5 h-3.5 text-[#C8A45D]" />
-                Administrative Owner Portal
-              </button>
-              <p className="font-editorial italic text-base text-[#EAD196]">
+            <div className="flex flex-col items-center md:items-end gap-1.5 text-xs">
+              <p className="font-editorial italic text-lg text-[#EAD196]">
                 Notarizing Made Eez.
               </p>
+              <a
+                href="tel:4078640625"
+                className="text-xs font-mono text-[#C8CDD6] hover:text-[#F5E2AC] transition-colors tracking-wider"
+              >
+                (407) 864-0625
+              </a>
             </div>
 
           </div>
