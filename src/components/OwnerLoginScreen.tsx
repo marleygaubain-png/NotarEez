@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Lock, User, ArrowLeft, Eye, EyeOff, AlertCircle, Shield } from 'lucide-react';
-import notaryLogo from '../assets/images/notary_logo_1785623795805.jpg';
+import { BrandLogo } from './BrandLogo';
 
 interface OwnerLoginScreenProps {
   onSuccess: () => void;
@@ -58,16 +58,7 @@ export default function OwnerLoginScreen({
 
         {/* 3D Gold Medallion Crest */}
         <div className="flex flex-col items-center mb-7">
-          <div className="emblem-medallion w-20 h-20 mb-4">
-            <div className="emblem-medallion-inner w-full h-full">
-              <img
-                src={notaryLogo}
-                alt="NotarEez Official Emblem"
-                className="w-full h-full object-cover"
-                referrerPolicy="no-referrer"
-              />
-            </div>
-          </div>
+          <BrandLogo variant="hero" className="w-24 h-24 mb-4" />
           <h2 className="heading-gold-foil text-2xl font-bold tracking-wider uppercase text-center">
             Owner Portal
           </h2>

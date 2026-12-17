@@ -24,8 +24,7 @@ export function BrandLogo({ variant = 'dark-surface', className = 'h-12 w-12' }:
             src={siteConfig.brand.logoUrl}
             alt={`${siteConfig.brand.fullName} 3D Gold Medallion Seal`}
             onError={() => setImgFailed(true)}
-            className="w-full h-full object-cover"
-            referrerPolicy="no-referrer"
+            className="w-full h-full object-contain scale-[1.18] select-none"
           />
         )}
       </span>

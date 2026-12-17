@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   ALL_TIME_SLOTS,
+  AcceptedPaymentsConfig,
   Booking,
   CanonicalBookingStatus,
   ContactInquiry,
@@ -8,6 +9,12 @@ import {
   DEFAULT_WEEKLY_SCHEDULE,
   DateSlotBlocks,
   NOTARY_SERVICES,
+  PAYMENT_METHOD_LABELS,
+  PAYOUT_METHOD_LABELS,
+  PaymentMethodId,
+  PayoutRequest,
+  ReferralProfile,
+  ReferralRecord,
   STATUS_META,
   ScheduleStatus,
   WeeklySchedule,
@@ -15,8 +22,11 @@ import {
   normalizeBookingStatus,
 } from '../types';
 import { BookingChatPanel } from './BookingChatPanel';
+import { BrandLogo } from './BrandLogo';
+import { InquiryChatPanel } from './InquiryChatPanel';
 import {
   AlertCircle,
+  Award,
   Ban,
   Calendar,
   CalendarClock,
@@ -29,9 +39,11 @@ import {
   Clock,
   Cloud,
   CloudOff,
+  CreditCard,
   DollarSign,
   Edit3,
   FileCheck,
+  Gift,
   History,
   Inbox,
   Key,
@@ -44,6 +56,7 @@ import {
   Phone,
   Receipt,
   RefreshCw,
+  Search,
   Send,
   Shield,
   ShieldCheck,
@@ -51,6 +64,7 @@ import {
   Trash2,
   Unlock,
   UserCheck,
+  Wallet,
   X,
   Zap,
 } from 'lucide-react';
@@ -72,6 +86,14 @@ interface OwnerPortalProps {
   inquiries: ContactInquiry[];
   schedule: WeeklySchedule;
   dateSlotBlocks: DateSlotBlocks;
+  paymentsConfig: AcceptedPaymentsConfig;
+  onSavePaymentsConfig: (config: AcceptedPaymentsConfig) => Promise<void>;
+  onVerifyPaymentAndLock: (booking: Booking, note?: string) => Promise<void>;
+  onMarkBookingPaid: (
+    booking: Booking,
+    method: PaymentMethodId,
+    reference?: string
+  ) => Promise<void>;
   onTransitionStatus: (
     booking: Booking,
     nextStatus: CanonicalBookingStatus,
@@ -94,6 +116,13 @@ interface OwnerPortalProps {
     senderName: string
   ) => Promise<void>;
   onMarkChatRead: (bookingId: string, viewerRole: 'owner' | 'client') => void;
+  onSendInquiryMessage: (
+    inquiryId: string,
+    text: string,
+    senderRole: 'owner' | 'client',
+    senderName: string
+  ) => Promise<void>;
+  onMarkInquiryChatRead: (inquiryId: string, viewerRole: 'owner' | 'client') => void;
   onResendReceiptEmail: (booking: Booking) => Promise<void>;
   onDeleteBooking: (bookingId: string) => void;
   onDeleteInquiry: (inquiryId: string) => void;
@@ -103,11 +132,16 @@ interface OwnerPortalProps {
   currentUsername: string;
   currentPassword: string;
   onCredentialsChange: (newUsername: string, newPassword: string) => void;
+  referralProfiles?: ReferralProfile[];
+  referrals?: ReferralRecord[];
+  payoutRequests?: PayoutRequest[];
+  onMarkPayoutPaid?: (payout: PayoutRequest, ownerNote?: string) => Promise<void>;
+  onAdjustReferralCredit?: (profile: ReferralProfile, deltaAmount: number) => Promise<void>;
   isSynced?: boolean;
   syncError?: string | null;
 }
 
-type OwnerTab = 'queue' | 'pending' | 'messages' | 'schedule' | 'completed';
+type OwnerTab = 'queue' | 'pending' | 'messages' | 'schedule' | 'completed' | 'referrals';
 
 const ETA_PRESETS = ['15 mins away', '10 mins away', '5 mins away', 'Arriving shortly'];
 
@@ -170,11 +204,17 @@ export default function OwnerPortal({
   inquiries,
   schedule,
   dateSlotBlocks,
+  paymentsConfig,
+  onSavePaymentsConfig,
+  onVerifyPaymentAndLock,
+  onMarkBookingPaid,
   onTransitionStatus,
   onSendUpdatedQuote,
   onConvertInquiryToBooking,
   onSendChatMessage,
   onMarkChatRead,
+  onSendInquiryMessage,
+  onMarkInquiryChatRead,
   onResendReceiptEmail,
   onDeleteBooking,
   onDeleteInquiry,
@@ -184,6 +224,11 @@ export default function OwnerPortal({
   currentUsername,
   currentPassword,
   onCredentialsChange,
+  referralProfiles = [],
+  referrals = [],
+  payoutRequests = [],
+  onMarkPayoutPaid,
+  onAdjustReferralCredit,
   isSynced = true,
   syncError = null,
 }: OwnerPortalProps) {
@@ -198,6 +243,7 @@ export default function OwnerPortal({
 
   // Slide-over chat drawer (from Queue / Pending / Completed)
   const [chatDrawerBookingId, setChatDrawerBookingId] = useState<string | null>(null);
+  const [openInquiryChatIds, setOpenInquiryChatIds] = useState<Record<string, boolean>>({});
   // Selected thread in Messages tab
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
 
@@ -232,6 +278,21 @@ export default function OwnerPortal({
   const [secFeedback, setSecFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
+
+  // Payment Methods Modal (Cash App, Zelle, Venmo, PayPal, Chime Pay Anyone)
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [payDraft, setPayDraft] = useState<AcceptedPaymentsConfig>(paymentsConfig);
+  const [savingPayConfig, setSavingPayConfig] = useState(false);
+  const [markPaidOpenId, setMarkPaidOpenId] = useState<string | null>(null);
+  const [markPaidMethod, setMarkPaidMethod] = useState<PaymentMethodId>('cashapp');
+  const [markPaidRef, setMarkPaidRef] = useState('');
+
+  // Referrals & Payouts tab controls
+  const [referralSearch, setReferralSearch] = useState('');
+  const [payoutNotes, setPayoutNotes] = useState<Record<string, string>>({});
+  const [payoutBusyId, setPayoutBusyId] = useState<string | null>(null);
+  const [customCreditDrafts, setCustomCreditDrafts] = useState<Record<string, string>>({});
+  const [creditBusyUid, setCreditBusyUid] = useState<string | null>(null);
 
   const todayIso = getTodayIso();
 
@@ -315,18 +376,53 @@ export default function OwnerPortal({
     setQNote(booking.pendingQuote?.note || '');
   };
 
+  const pendingPayouts = useMemo(
+    () =>
+      payoutRequests
+        .filter((p) => p.status === 'pending')
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+    [payoutRequests]
+  );
+
+  const paidPayouts = useMemo(
+    () =>
+      payoutRequests
+        .filter((p) => p.status === 'paid')
+        .sort(
+          (a, b) =>
+            new Date(b.paidAt || b.createdAt).getTime() -
+            new Date(a.paidAt || a.createdAt).getTime()
+        ),
+    [payoutRequests]
+  );
+
+  const filteredReferralProfiles = useMemo(() => {
+    const q = referralSearch.trim().toLowerCase();
+    const sorted = [...referralProfiles].sort(
+      (a, b) => (b.travelCreditBalance || 0) - (a.travelCreditBalance || 0)
+    );
+    if (!q) return sorted;
+    return sorted.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.referralCode.toLowerCase().includes(q) ||
+        p.maskedEmail.toLowerCase().includes(q)
+    );
+  }, [referralProfiles, referralSearch]);
+
   const openConvertForInquiry = (inquiry: ContactInquiry) => {
     setQuoteModalTarget({ kind: 'inquiry', inquiry });
-    // Attempt light parse of slot/date if generated by Forced Inquiry
+    const lsd = inquiry.loanSigningDetails;
+    // Attempt light parse of slot/date if generated by Forced Inquiry or Loan Signing Quote
     const dateMatch = inquiry.message.match(/(\d{4}-\d{2}-\d{2})/);
     const slotMatch = inquiry.message.match(/at (\d{1,2}:\d{2}\s?[AP]M)/i);
     setQServiceId(NOTARY_SERVICES[0].id);
     setQQuantity(1);
     setQTravelFee('25');
-    setQDate(dateMatch?.[1] || todayIso);
+    setQDate((lsd?.targetDate && /^\d{4}-\d{2}-\d{2}$/.test(lsd.targetDate) ? lsd.targetDate : dateMatch?.[1]) || todayIso);
     setQTimeSlot(slotMatch?.[1]?.toUpperCase() || '10:00 AM');
-    setQAddress('');
-    setQNote('');
+    setQAddress(lsd?.cityZip || '');
+    setQNote(lsd ? `${lsd.signingType} — ${lsd.companyName}` : '');
   };
 
   const selectedQService =
@@ -482,6 +578,14 @@ export default function OwnerPortal({
       badge: bookings.filter((b) => normalizeBookingStatus(b.status) === 'completed').length,
       badgeTone: 'gold',
     },
+    {
+      id: 'referrals',
+      label: 'Referrals & Payouts',
+      shortLabel: 'Referrals',
+      icon: <Gift className="w-4 h-4" />,
+      badge: pendingPayouts.length,
+      badgeTone: pendingPayouts.length > 0 ? 'red' : 'gold',
+    },
   ];
 
   return (
@@ -491,11 +595,7 @@ export default function OwnerPortal({
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-full bg-gradient-to-br from-[#F2DC9B] via-[#C9A243] to-[#7B5C1B] p-[2px] shadow-lg shrink-0">
-                <div className="w-full h-full rounded-full bg-[#0F131B] flex items-center justify-center font-slab font-bold text-primary-light text-sm tracking-wider">
-                  NE
-                </div>
-              </div>
+              <BrandLogo variant="dark-surface" className="w-12 h-12 shrink-0" />
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <h1 className="font-slab heading-gold-foil text-lg sm:text-xl font-bold tracking-wide">
@@ -518,7 +618,19 @@ export default function OwnerPortal({
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => {
+                  setPayDraft(paymentsConfig);
+                  setShowPaymentModal(true);
+                }}
+                className="btn-enamel-red px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+                title="Configure Cash App, Zelle, Venmo, PayPal, and Chime Pay Anyone"
+              >
+                <Wallet className="w-3.5 h-3.5" />
+                <span>Payment Setup</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -716,6 +828,20 @@ export default function OwnerPortal({
                               <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-success">
                                 <Lock className="w-3 h-3" /> Slot Locked
                               </span>
+                              {booking.paymentStatus === 'paid' ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-950/90 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold uppercase">
+                                  <CheckCircle2 className="w-3 h-3" /> Paid
+                                  {booking.paymentMethod ? ` (${PAYMENT_METHOD_LABELS[booking.paymentMethod]})` : ''}
+                                </span>
+                              ) : booking.paymentStatus === 'submitted_verification' ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-warning-surface text-warning border border-warning-border text-[10px] font-bold uppercase">
+                                  Verify {booking.paymentMethod ? PAYMENT_METHOD_LABELS[booking.paymentMethod] : 'Payment'}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-muted text-text-secondary border border-border text-[10px] font-bold uppercase">
+                                  Unpaid
+                                </span>
+                              )}
                             </div>
                             <h3 className="font-slab text-xl font-bold text-secondary mt-1">
                               {booking.clientName}
@@ -765,6 +891,50 @@ export default function OwnerPortal({
                             <strong className="text-secondary">Notes:</strong>{' '}
                             {booking.additionalNotes}
                           </p>
+                        )}
+
+                        {(booking.referralCodeUsed ||
+                          (booking.referralDiscountAmount ?? 0) > 0 ||
+                          (booking.travelCreditApplied ?? 0) > 0) && (
+                          <div className="p-2.5 rounded-xl bg-[#0F131B] border border-[#C9A243]/45 text-[11px] text-[#F3EFE4] flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#1E1A11] border border-[#C9A243]/60 text-[#F2DC9B] font-bold uppercase tracking-wider text-[10px]">
+                                <Gift className="w-3 h-3" />
+                                {booking.referralCodeUsed
+                                  ? `Referral: ${booking.referralCodeUsed}`
+                                  : 'Travel Credit Applied'}
+                              </span>
+                              {booking.referrerName && (
+                                <span className="text-chrome-light">
+                                  Referrer:{' '}
+                                  <strong className="text-white">{booking.referrerName}</strong>
+                                </span>
+                              )}
+                              {(booking.referralDiscountAmount ?? 0) > 0 && (
+                                <span className="text-emerald-300 font-semibold">
+                                  -${(booking.referralDiscountAmount ?? 0).toFixed(2)} Travel Discount
+                                </span>
+                              )}
+                              {(booking.travelCreditApplied ?? 0) > 0 && (
+                                <span className="text-emerald-300 font-semibold">
+                                  -${(booking.travelCreditApplied ?? 0).toFixed(2)} Credit Used
+                                </span>
+                              )}
+                            </div>
+                            {booking.referralCodeUsed && (
+                              <span
+                                className={`font-bold uppercase text-[10px] ${
+                                  booking.referralRewardFulfilled
+                                    ? 'text-emerald-300'
+                                    : 'text-amber-300'
+                                }`}
+                              >
+                                {booking.referralRewardFulfilled
+                                  ? '+$10 Credited'
+                                  : 'Pending Completion Credit'}
+                              </span>
+                            )}
+                          </div>
                         )}
 
                         {status === 'en_route' && booking.etaNote && (
@@ -902,6 +1072,94 @@ export default function OwnerPortal({
                             <Edit3 className="w-3.5 h-3.5" /> Quote
                           </button>
                         </div>
+
+                        {/* Quick Payment Status / Mark Paid Row */}
+                        {booking.paymentStatus !== 'paid' && (
+                          <div className="p-3 rounded-xl bg-[#0F131B] border border-primary/35 space-y-2">
+                            {markPaidOpenId === booking.id ? (
+                              <div className="space-y-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <select
+                                    value={markPaidMethod}
+                                    onChange={(e) =>
+                                      setMarkPaidMethod(e.target.value as PaymentMethodId)
+                                    }
+                                    className="bg-[#161D2B] text-white text-xs px-2.5 py-2 rounded-lg border border-primary/40 flex-1"
+                                  >
+                                    <option value="cashapp">Cash App</option>
+                                    <option value="zelle">Zelle</option>
+                                    <option value="venmo">Venmo</option>
+                                    <option value="paypal">PayPal</option>
+                                    <option value="chime">Chime Pay Anyone</option>
+                                    <option value="in_person">Paid in Person</option>
+                                  </select>
+                                  <input
+                                    type="text"
+                                    value={markPaidRef}
+                                    onChange={(e) => setMarkPaidRef(e.target.value)}
+                                    placeholder="Ref / handle (optional)"
+                                    className="bg-[#161D2B] text-white text-xs px-2.5 py-2 rounded-lg border border-primary/40 flex-1"
+                                  />
+                                </div>
+                                <div className="flex justify-end gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setMarkPaidOpenId(null)}
+                                    className="px-3 py-1.5 rounded-lg text-xs text-chrome-light cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={async () => {
+                                      setBusyId(booking.id);
+                                      try {
+                                        await onMarkBookingPaid(
+                                          booking,
+                                          markPaidMethod,
+                                          markPaidRef.trim() || undefined
+                                        );
+                                        setMarkPaidOpenId(null);
+                                        setMarkPaidRef('');
+                                      } finally {
+                                        setBusyId(null);
+                                      }
+                                    }}
+                                    className="px-3.5 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-bold uppercase cursor-pointer"
+                                  >
+                                    Confirm Paid (${booking.estimatedTotal.toFixed(2)})
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] text-chrome-light">
+                                  {booking.paymentStatus === 'submitted_verification'
+                                    ? `Client submitted ${
+                                        booking.paymentMethod
+                                          ? PAYMENT_METHOD_LABELS[booking.paymentMethod]
+                                          : 'payment'
+                                      }${booking.paymentReference ? ` (${booking.paymentReference})` : ''}`
+                                    : `Balance Due: $${booking.estimatedTotal.toFixed(2)}`}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setMarkPaidMethod(booking.paymentMethod || 'cashapp');
+                                    setMarkPaidRef(booking.paymentReference || '');
+                                    setMarkPaidOpenId(booking.id);
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg bg-primary/20 hover:bg-primary/30 text-primary-light border border-primary/50 text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+                                >
+                                  {booking.paymentStatus === 'submitted_verification'
+                                    ? 'Verify Paid'
+                                    : 'Mark Paid'}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
 
                         {/* Inline Cancel & Free Slot Confirmation */}
                         {confirmCancelId === booking.id ? (
@@ -1044,16 +1302,102 @@ export default function OwnerPortal({
                             </p>
                           )}
 
+                          {(booking.referralCodeUsed ||
+                            (booking.referralDiscountAmount ?? 0) > 0 ||
+                            (booking.travelCreditApplied ?? 0) > 0) && (
+                            <div className="p-2.5 rounded-xl bg-[#0F131B] border border-[#C9A243]/45 text-[11px] text-[#F3EFE4] flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#1E1A11] border border-[#C9A243]/60 text-[#F2DC9B] font-bold uppercase tracking-wider text-[10px]">
+                                  <Gift className="w-3 h-3" />
+                                  {booking.referralCodeUsed
+                                    ? `Code: ${booking.referralCodeUsed}`
+                                    : 'Travel Credit'}
+                                </span>
+                                {booking.referrerName && (
+                                  <span className="text-chrome-light">
+                                    Referrer:{' '}
+                                    <strong className="text-white">{booking.referrerName}</strong>
+                                  </span>
+                                )}
+                                {(booking.referralDiscountAmount ?? 0) > 0 && (
+                                  <span className="text-emerald-300 font-semibold">
+                                    -${(booking.referralDiscountAmount ?? 0).toFixed(2)} Travel
+                                  </span>
+                                )}
+                                {(booking.travelCreditApplied ?? 0) > 0 && (
+                                  <span className="text-emerald-300 font-semibold">
+                                    -${(booking.travelCreditApplied ?? 0).toFixed(2)} Credit
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-[10px] text-amber-300 font-semibold">
+                                FL Ch. 117 Compliant
+                              </span>
+                            </div>
+                          )}
+
                           {status === 'quote_sent' && booking.pendingQuote && (
                             <div className="p-3 rounded-xl bg-[#0F131B] border border-primary/50 text-xs text-chrome-light">
                               <span className="text-primary-light font-bold uppercase tracking-wider text-[10px] block">
-                                Quote Sent — Awaiting Client Approval
+                                {booking.paymentStatus === 'submitted_verification'
+                                  ? 'Payment Submitted — Verify to Lock Slot'
+                                  : 'Quote Sent — Awaiting Client Payment'}
                               </span>
                               Sent {formatShortTimestamp(booking.pendingQuote.sentAt)} for{' '}
                               <strong className="text-white">
                                 ${booking.pendingQuote.total.toFixed(2)}
                               </strong>
                               {booking.pendingQuote.note && ` — "${booking.pendingQuote.note}"`}
+                            </div>
+                          )}
+
+                          {booking.paymentStatus === 'submitted_verification' && (
+                            <div className="p-3.5 rounded-xl bg-gradient-to-r from-[#1E1A11] to-[#131B29] border-2 border-[#D4B46A] text-xs space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold uppercase tracking-wider text-[#F2DC9B] inline-flex items-center gap-1.5">
+                                  <Wallet className="w-4 h-4" /> Verify Payment to Lock Slot
+                                </span>
+                                <span className="font-mono font-bold text-white">
+                                  ${booking.estimatedTotal.toFixed(2)}
+                                </span>
+                              </div>
+                              <p className="text-chrome-light">
+                                Method:{' '}
+                                <strong className="text-white">
+                                  {booking.paymentMethod
+                                    ? PAYMENT_METHOD_LABELS[booking.paymentMethod]
+                                    : 'Mobile Payment'}
+                                </strong>
+                                {booking.paymentReference && (
+                                  <>
+                                    {' '}
+                                    &bull; Ref / Handle:{' '}
+                                    <strong className="text-[#F2DC9B]">
+                                      {booking.paymentReference}
+                                    </strong>
+                                  </>
+                                )}
+                              </p>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={async () => {
+                                  setBusyId(booking.id);
+                                  try {
+                                    await onVerifyPaymentAndLock(booking);
+                                  } finally {
+                                    setBusyId(null);
+                                  }
+                                }}
+                                className="btn-enamel-red w-full py-2.5 px-4 rounded-xl text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-4 h-4" />
+                                <span>
+                                  {isBusy
+                                    ? 'Verifying...'
+                                    : 'Verify Payment & Confirm / Lock Slot'}
+                                </span>
+                              </button>
                             </div>
                           )}
 
@@ -1166,19 +1510,32 @@ export default function OwnerPortal({
                 </div>
               ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                  {inquiries.map((inq) => (
+                  {inquiries.map((inq) => {
+                    const isLoanQuote = inq.inquiryType === 'loan_signing_quote';
+                    const lsd = inq.loanSigningDetails;
+                    return (
                     <article
                       key={inq.id}
-                      className="card-chrome-enamel rounded-2xl p-5 flex flex-col justify-between gap-4"
+                      className={`${
+                        isLoanQuote ? 'card-chrome-enamel-featured' : 'card-chrome-enamel'
+                      } rounded-2xl p-5 flex flex-col justify-between gap-4`}
                     >
                       <div className="space-y-2.5">
                         <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-border/60">
                           <div>
-                            <span className="font-mono text-xs font-bold text-primary">
-                              {inq.id}
-                            </span>
-                            <h4 className="font-slab text-lg font-bold text-secondary">
-                              {inq.name}
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-mono text-xs font-bold text-primary">
+                                {inq.id}
+                              </span>
+                              {isLoanQuote && (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#1E1A11] border border-[#C9A243] text-[#F2DC9B] text-[10px] font-bold uppercase tracking-wider">
+                                  <Award className="w-3 h-3" />
+                                  Loan Signing Quote (NNA)
+                                </span>
+                              )}
+                            </div>
+                            <h4 className="font-slab text-lg font-bold text-secondary mt-0.5">
+                              {lsd ? `${lsd.companyName} — ${inq.name}` : inq.name}
                             </h4>
                             <p className="text-xs text-text-secondary">
                               {inq.phone} &bull; {inq.email}
@@ -1188,20 +1545,91 @@ export default function OwnerPortal({
                             {formatShortTimestamp(inq.createdAt)}
                           </span>
                         </div>
-                        <p className="text-xs sm:text-sm text-secondary whitespace-pre-line leading-relaxed bg-surface-muted/70 p-3.5 rounded-xl border border-border/50">
-                          {inq.message}
-                        </p>
+                        {lsd ? (
+                          <div className="space-y-2.5 text-xs">
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="p-2.5 rounded-xl bg-surface-muted/80 border border-border/60">
+                                <span className="text-[10px] font-bold uppercase text-text-secondary block">
+                                  Signing Type
+                                </span>
+                                <span className="font-bold text-secondary">{lsd.signingType}</span>
+                              </div>
+                              <div className="p-2.5 rounded-xl bg-surface-muted/80 border border-border/60">
+                                <span className="text-[10px] font-bold uppercase text-text-secondary block">
+                                  Target Date / Time
+                                </span>
+                                <span className="font-bold text-secondary">
+                                  {lsd.targetDate} &bull; {lsd.targetTime}
+                                </span>
+                              </div>
+                              <div className="col-span-2 p-2.5 rounded-xl bg-surface-muted/80 border border-border/60">
+                                <span className="text-[10px] font-bold uppercase text-text-secondary block">
+                                  Signing City / ZIP
+                                </span>
+                                <span className="font-bold text-secondary">{lsd.cityZip}</span>
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {lsd.eDocsPrintingNeeded && (
+                                <span className="px-2 py-0.5 rounded-md bg-[#0F131B] text-[#F2DC9B] border border-primary/40 text-[10px] font-bold uppercase">
+                                  E-Docs / Printing
+                                </span>
+                              )}
+                              {lsd.scanBacksRequired && (
+                                <span className="px-2 py-0.5 rounded-md bg-[#0F131B] text-[#F2DC9B] border border-primary/40 text-[10px] font-bold uppercase">
+                                  Scan-Backs Required
+                                </span>
+                              )}
+                              {lsd.courierDrop && (
+                                <span className="px-2 py-0.5 rounded-md bg-[#0F131B] text-[#F2DC9B] border border-primary/40 text-[10px] font-bold uppercase">
+                                  FedEx / UPS Drop
+                                </span>
+                              )}
+                            </div>
+                            {lsd.additionalNotes && (
+                              <p className="text-xs text-secondary whitespace-pre-line leading-relaxed bg-surface-muted/70 p-3 rounded-xl border border-border/50">
+                                <strong className="text-secondary">Notes:</strong>{' '}
+                                {lsd.additionalNotes}
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="text-xs sm:text-sm text-secondary whitespace-pre-line leading-relaxed bg-surface-muted/70 p-3.5 rounded-xl border border-border/50">
+                            {inq.message}
+                          </p>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => openConvertForInquiry(inq)}
-                          className="btn-enamel-red px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer min-h-[42px]"
-                        >
-                          <Sparkles className="w-3.5 h-3.5" />
-                          <span>Convert to Quote / Force Confirm</span>
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openConvertForInquiry(inq)}
+                            className="btn-enamel-red px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer min-h-[42px]"
+                          >
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>Convert to Quote / Force Confirm</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOpenInquiryChatIds((prev) => ({
+                                ...prev,
+                                [inq.id]: !prev[inq.id],
+                              }))
+                            }
+                            className="btn-enamel-navy px-3.5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider text-primary-light inline-flex items-center gap-1.5 cursor-pointer min-h-[42px]"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            <span>{openInquiryChatIds[inq.id] ? 'Hide Thread' : 'Reply'}</span>
+                            {(inq.unreadByOwnerCount || 0) > 0 && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-[#C62026] text-white text-[10px] font-mono">
+                                {inq.unreadByOwnerCount}
+                              </span>
+                            )}
+                          </button>
+                        </div>
 
                         {confirmDeleteInquiryId === inq.id ? (
                           <div className="flex items-center gap-2">
@@ -1234,8 +1662,22 @@ export default function OwnerPortal({
                           </button>
                         )}
                       </div>
+
+                      {openInquiryChatIds[inq.id] && (
+                        <InquiryChatPanel
+                          inquiryId={inq.id}
+                          clientName={inq.name}
+                          viewerRole="owner"
+                          senderName="Georgina Aubain"
+                          unreadCount={inq.unreadByOwnerCount || 0}
+                          onSendMessage={onSendInquiryMessage}
+                          onMarkRead={onMarkInquiryChatRead}
+                          compact
+                        />
+                      )}
                     </article>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1252,7 +1694,7 @@ export default function OwnerPortal({
                 2-Way Client Messages Inbox
               </h2>
               <p className="text-xs sm:text-sm text-text-secondary">
-                Real-time Firestore messaging synced with every client's My Appointments portal,
+                Real-time Firestore messaging synced with every client's My Account portal,
                 with automatic Resend email alerts (30-second anti-spam cooldown).
               </p>
             </div>
@@ -1682,6 +2124,19 @@ export default function OwnerPortal({
                             >
                               {STATUS_META[status].label}
                             </span>
+                            {booking.paymentStatus === 'paid' ? (
+                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-950/90 text-emerald-300 border border-emerald-500/40">
+                                Paid
+                                {booking.paymentMethod
+                                  ? ` · ${PAYMENT_METHOD_LABELS[booking.paymentMethod]}`
+                                  : ''}
+                                {booking.paymentReference ? ` (${booking.paymentReference})` : ''}
+                              </span>
+                            ) : (
+                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-surface-muted text-text-secondary border border-border">
+                                Unpaid
+                              </span>
+                            )}
                           </div>
                           <h3 className="font-slab text-lg font-bold text-secondary mt-1">
                             {booking.clientName} &bull; {booking.date} at {booking.timeSlot}
@@ -1709,6 +2164,17 @@ export default function OwnerPortal({
                             <span className="font-mono font-bold">
                               ${booking.estimatedTravelFee.toFixed(2)}
                             </span>
+                            {((booking.referralDiscountAmount ?? 0) > 0 ||
+                              (booking.travelCreditApplied ?? 0) > 0) && (
+                              <span className="block text-[9px] text-emerald-300 font-semibold">
+                                Saved $
+                                {(
+                                  (booking.referralDiscountAmount ?? 0) +
+                                  (booking.travelCreditApplied ?? 0)
+                                ).toFixed(2)}{' '}
+                                {booking.referralCodeUsed ? `(${booking.referralCodeUsed})` : '(Credit)'}
+                              </span>
+                            )}
                           </div>
                           <div>
                             <span className="text-[10px] uppercase text-primary-light block font-bold">
@@ -1720,6 +2186,47 @@ export default function OwnerPortal({
                           </div>
                         </div>
                       </div>
+
+                      {(booking.referralCodeUsed ||
+                        (booking.referralDiscountAmount ?? 0) > 0 ||
+                        (booking.travelCreditApplied ?? 0) > 0) && (
+                        <div className="px-3.5 py-2 rounded-xl bg-[#0F131B] border border-[#C9A243]/40 text-[11px] text-[#F3EFE4] flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[#F2DC9B] font-bold uppercase tracking-wider inline-flex items-center gap-1">
+                              <Gift className="w-3.5 h-3.5" /> Referral / Travel Credit:
+                            </span>
+                            {booking.referralCodeUsed && (
+                              <span>
+                                Code <strong>{booking.referralCodeUsed}</strong>
+                                {booking.referrerName ? ` (${booking.referrerName})` : ''}
+                              </span>
+                            )}
+                            {(booking.referralDiscountAmount ?? 0) > 0 && (
+                              <span className="text-emerald-300">
+                                -${(booking.referralDiscountAmount ?? 0).toFixed(2)} Travel Discount
+                              </span>
+                            )}
+                            {(booking.travelCreditApplied ?? 0) > 0 && (
+                              <span className="text-emerald-300">
+                                -${(booking.travelCreditApplied ?? 0).toFixed(2)} Travel Credit
+                              </span>
+                            )}
+                          </div>
+                          {booking.referralCodeUsed && (
+                            <span
+                              className={`font-bold uppercase text-[10px] ${
+                                booking.referralRewardFulfilled
+                                  ? 'text-emerald-300'
+                                  : 'text-text-secondary'
+                              }`}
+                            >
+                              {booking.referralRewardFulfilled
+                                ? '+$10 Credited to Referrer'
+                                : 'No Reward Credited'}
+                            </span>
+                          )}
+                        </div>
+                      )}
 
                       {/* Action bar */}
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60">
@@ -1895,6 +2402,318 @@ export default function OwnerPortal({
                 })}
               </div>
             )}
+          </div>
+        )}
+
+        {/* ================================================================
+            TAB 6: REFERRALS & PAYOUTS ($30+ PAYOUTS + TRAVEL CREDITS)
+           ================================================================ */}
+        {activeTab === 'referrals' && (
+          <div className="space-y-8">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h2 className="font-slab text-2xl font-bold text-secondary">
+                  Referral Program &amp; Travel Credit Payouts
+                </h2>
+                <p className="text-xs sm:text-sm text-text-secondary mt-1 max-w-2xl">
+                  Manage $30+ payout requests (Zelle, CashApp, or Digital Gift Cards) and review or
+                  manually adjust client Travel Credit balances. Credits are automatically issued
+                  upon booking completion and strictly offset Mobile Travel Fees per Fla. Stat. Ch. 117.
+                </p>
+              </div>
+              <div className="card-navy-enamel rounded-xl px-4 py-3 text-on-secondary flex items-center gap-5 text-xs">
+                <div>
+                  <span className="text-[10px] uppercase text-chrome-light block">
+                    Pending Payouts
+                  </span>
+                  <span className="font-mono font-bold text-base text-primary-light">
+                    {pendingPayouts.length}
+                  </span>
+                </div>
+                <div className="border-l border-primary/25 pl-4">
+                  <span className="text-[10px] uppercase text-chrome-light block">
+                    Registered Referrers
+                  </span>
+                  <span className="font-mono font-bold text-base text-white">
+                    {referralProfiles.length}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Section A: Payout Requests Queue */}
+            <div className="space-y-4">
+              <h3 className="font-slab text-xl font-bold text-secondary flex items-center gap-2">
+                <Wallet className="w-5 h-5 text-primary" />
+                Payout Requests ({pendingPayouts.length} Pending)
+              </h3>
+
+              {payoutRequests.length === 0 ? (
+                <div className="card-chrome-enamel rounded-2xl p-8 text-center">
+                  <Gift className="w-9 h-9 text-primary/40 mx-auto mb-2" />
+                  <p className="text-sm text-text-secondary">
+                    No client payout requests submitted yet. Clients unlock payout requests once
+                    their Travel Credit reaches $30.00.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {pendingPayouts.map((payout) => {
+                    const isBusy = payoutBusyId === payout.id;
+                    return (
+                      <article
+                        key={payout.id}
+                        className="card-chrome-enamel-featured rounded-2xl p-5 space-y-3.5"
+                      >
+                        <div className="flex items-start justify-between gap-3 border-b border-border/70 pb-3">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-xs font-bold text-primary">
+                                #{payout.id}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-warning-surface text-warning border border-warning-border text-[10px] font-bold uppercase">
+                                Pending Payout
+                              </span>
+                            </div>
+                            <h4 className="font-slab text-lg font-bold text-secondary mt-1">
+                              {payout.clientName}
+                            </h4>
+                            <p className="text-xs text-text-secondary">
+                              Code: <strong className="font-mono">{payout.referralCode}</strong> &bull;{' '}
+                              {payout.maskedEmail}
+                            </p>
+                          </div>
+                          <div className="text-right">
+                            <span className="font-mono text-2xl font-bold text-primary">
+                              ${payout.amount.toFixed(2)}
+                            </span>
+                            <span className="block text-[10px] text-text-secondary">
+                              {formatShortTimestamp(payout.createdAt)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="p-3 rounded-xl bg-[#0F131B] border border-primary/40 text-xs text-chrome-light space-y-1">
+                          <div>
+                            <strong className="text-primary-light">Method:</strong>{' '}
+                            <span className="text-white font-semibold">
+                              {PAYOUT_METHOD_LABELS[payout.method]}
+                            </span>
+                          </div>
+                          <div>
+                            <strong className="text-primary-light">Send To:</strong>{' '}
+                            <span className="text-white font-mono">{payout.destination}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="text"
+                            value={payoutNotes[payout.id] || ''}
+                            onChange={(e) =>
+                              setPayoutNotes((prev) => ({ ...prev, [payout.id]: e.target.value }))
+                            }
+                            placeholder="Confirmation note / ref # (optional)"
+                            className="input-vellum flex-1 px-3 py-2 text-xs min-h-[40px]"
+                          />
+                          <button
+                            type="button"
+                            disabled={isBusy || !onMarkPayoutPaid}
+                            onClick={async () => {
+                              if (!onMarkPayoutPaid) return;
+                              setPayoutBusyId(payout.id);
+                              try {
+                                await onMarkPayoutPaid(
+                                  payout,
+                                  payoutNotes[payout.id]?.trim() || undefined
+                                );
+                              } finally {
+                                setPayoutBusyId(null);
+                              }
+                            }}
+                            className="btn-enamel-red px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 min-h-[40px] cursor-pointer disabled:opacity-60"
+                          >
+                            <CheckCircle2 className="w-4 h-4" />
+                            <span>{isBusy ? 'Processing...' : 'Mark as Paid'}</span>
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+
+                  {paidPayouts.map((payout) => (
+                    <article
+                      key={payout.id}
+                      className="card-chrome-enamel rounded-2xl p-5 space-y-2 opacity-85"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-xs font-bold text-primary">
+                              #{payout.id}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-success-surface text-success border border-success-border text-[10px] font-bold uppercase">
+                              Paid
+                            </span>
+                          </div>
+                          <h4 className="font-slab text-base font-bold text-secondary mt-1">
+                            {payout.clientName} ({payout.referralCode})
+                          </h4>
+                          <p className="text-xs text-text-secondary">
+                            {PAYOUT_METHOD_LABELS[payout.method]} &bull; {payout.destination}
+                          </p>
+                          {payout.ownerNote && (
+                            <p className="text-[11px] text-secondary mt-1">
+                              Note: {payout.ownerNote}
+                            </p>
+                          )}
+                        </div>
+                        <div className="text-right">
+                          <span className="font-mono text-lg font-bold text-success">
+                            ${payout.amount.toFixed(2)}
+                          </span>
+                          <span className="block text-[10px] text-text-secondary">
+                            Paid {formatShortTimestamp(payout.paidAt)}
+                          </span>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Section B: Client Referral Directory & Manual Balance Adjustments */}
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="font-slab text-xl font-bold text-secondary flex items-center gap-2">
+                  <UserCheck className="w-5 h-5 text-primary" />
+                  Client Referral Directory &amp; Travel Credit Balances
+                </h3>
+                <div className="relative w-full sm:w-72">
+                  <Search className="w-4 h-4 text-text-secondary absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={referralSearch}
+                    onChange={(e) => setReferralSearch(e.target.value)}
+                    placeholder="Search name, code, or email..."
+                    className="input-vellum w-full pl-9 pr-3 py-2 text-xs min-h-[40px]"
+                  />
+                </div>
+              </div>
+
+              {filteredReferralProfiles.length === 0 ? (
+                <div className="card-chrome-enamel rounded-2xl p-8 text-center">
+                  <p className="text-sm text-text-secondary">
+                    {referralProfiles.length === 0
+                      ? 'No client referral profiles created yet. Profiles appear automatically when clients register.'
+                      : 'No referral profiles match your search.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {filteredReferralProfiles.map((profile) => {
+                    const userRefs = referrals.filter((r) => r.referrerUid === profile.uid);
+                    const completedCount = userRefs.filter((r) => r.status === 'completed').length;
+                    const pendingCount = userRefs.filter((r) => r.status === 'pending').length;
+                    const isBusy = creditBusyUid === profile.uid;
+                    const customDraft = customCreditDrafts[profile.uid] ?? '';
+
+                    const runAdjust = async (delta: number) => {
+                      if (!onAdjustReferralCredit || !Number.isFinite(delta) || delta === 0) return;
+                      setCreditBusyUid(profile.uid);
+                      try {
+                        await onAdjustReferralCredit(profile, delta);
+                        setCustomCreditDrafts((prev) => ({ ...prev, [profile.uid]: '' }));
+                      } finally {
+                        setCreditBusyUid(null);
+                      }
+                    };
+
+                    return (
+                      <article
+                        key={profile.uid}
+                        className="card-chrome-enamel rounded-2xl p-5 space-y-3.5"
+                      >
+                        <div className="flex items-start justify-between gap-3 border-b border-border/70 pb-3">
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="px-2.5 py-0.5 rounded-full bg-[#0F131B] border border-[#C9A243] text-[#F2DC9B] font-mono text-xs font-bold">
+                                {profile.referralCode}
+                              </span>
+                              <span className="text-[11px] text-text-secondary">
+                                {completedCount} completed &bull; {pendingCount} pending
+                              </span>
+                            </div>
+                            <h4 className="font-slab text-base font-bold text-secondary mt-1">
+                              {profile.name}
+                            </h4>
+                            <p className="text-xs text-text-secondary">{profile.maskedEmail}</p>
+                          </div>
+                          <div className="text-right">
+                            <span className="text-[10px] font-bold uppercase text-text-secondary block">
+                              Travel Credit
+                            </span>
+                            <span className="font-mono text-xl font-bold text-primary">
+                              ${(profile.travelCreditBalance || 0).toFixed(2)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={isBusy || !onAdjustReferralCredit}
+                              onClick={() => runAdjust(10)}
+                              className="px-2.5 py-1.5 rounded-lg bg-success-surface text-success border border-success-border text-xs font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              +$10
+                            </button>
+                            <button
+                              type="button"
+                              disabled={
+                                isBusy ||
+                                !onAdjustReferralCredit ||
+                                (profile.travelCreditBalance || 0) <= 0
+                              }
+                              onClick={() => runAdjust(-10)}
+                              className="px-2.5 py-1.5 rounded-lg bg-error-surface text-error border border-error-border text-xs font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              -$10
+                            </button>
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="number"
+                              step="1"
+                              placeholder="+/- $"
+                              value={customDraft}
+                              onChange={(e) =>
+                                setCustomCreditDrafts((prev) => ({
+                                  ...prev,
+                                  [profile.uid]: e.target.value,
+                                }))
+                              }
+                              className="input-vellum w-20 px-2.5 py-1.5 text-xs font-mono"
+                            />
+                            <button
+                              type="button"
+                              disabled={isBusy || !customDraft.trim() || !onAdjustReferralCredit}
+                              onClick={() => runAdjust(Number(customDraft))}
+                              className="btn-enamel-navy px-3 py-1.5 rounded-lg text-[11px] font-bold text-primary-light cursor-pointer disabled:opacity-50"
+                            >
+                              Apply
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </main>
@@ -2234,6 +3053,225 @@ export default function OwnerPortal({
                 className="btn-enamel-red px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider cursor-pointer"
               >
                 Save Credentials
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      {/* ================================================================
+          MODAL: ACCEPTED PAYMENT METHODS (CASH APP, ZELLE, VENMO, PAYPAL, CHIME)
+         ================================================================ */}
+      {showPaymentModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Accepted Payment Methods Setup"
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setSavingPayConfig(true);
+              try {
+                await onSavePaymentsConfig(payDraft);
+                setShowPaymentModal(false);
+              } finally {
+                setSavingPayConfig(false);
+              }
+            }}
+            className="card-chrome-enamel-featured rounded-2xl max-w-2xl w-full p-6 sm:p-7 space-y-5 my-auto shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-border/70 pb-3">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-primary">
+                  Pay to Finalize Quote Setup
+                </span>
+                <h3 className="font-slab text-xl font-bold text-secondary flex items-center gap-2">
+                  <CreditCard className="w-5 h-5 text-primary" /> Accepted Payment Apps
+                </h3>
+                <p className="text-xs text-text-secondary mt-0.5">
+                  Configure your handles &amp; instructions for Cash App, Zelle, Venmo, PayPal,
+                  and Chime Pay Anyone. Synced live to My Account.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPaymentModal(false)}
+                className="p-1.5 text-text-secondary hover:text-secondary cursor-pointer"
+                aria-label="Close payment setup modal"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-[#0F131B] border border-primary/40 flex flex-wrap items-center justify-between gap-3 text-xs text-on-secondary">
+              <div>
+                <p className="font-bold text-primary-light">Pay to Finalize Quote</p>
+                <p className="text-chrome-light">
+                  When enabled, clients submit payment via one of your enabled apps before their
+                  quote is verified and slot locked.
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2 cursor-pointer font-bold">
+                <input
+                  type="checkbox"
+                  checked={payDraft.requirePaymentToFinalizeQuote}
+                  onChange={(e) =>
+                    setPayDraft((prev) => ({
+                      ...prev,
+                      requirePaymentToFinalizeQuote: e.target.checked,
+                    }))
+                  }
+                  className="w-4 h-4 accent-[#C9A243]"
+                />
+                <span>Required to Finalize Quote</span>
+              </label>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-secondary mb-1">
+                Recipient Display Name
+              </label>
+              <input
+                type="text"
+                value={payDraft.recipientDisplayName}
+                onChange={(e) =>
+                  setPayDraft((prev) => ({ ...prev, recipientDisplayName: e.target.value }))
+                }
+                className="input-vellum w-full px-3.5 py-2.5 text-sm"
+              />
+            </div>
+
+            <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1">
+              {(['cashapp', 'zelle', 'venmo', 'paypal', 'chime'] as const).map((key) => {
+                const entry = payDraft.methods[key];
+                const placeholderHandle =
+                  key === 'cashapp'
+                    ? '$YourCashtag'
+                    : key === 'zelle'
+                      ? '407-864-0625 or email@example.com'
+                      : key === 'venmo'
+                        ? '@YourVenmoHandle'
+                        : key === 'paypal'
+                          ? 'YourPayPalMeName (from paypal.me/...)'
+                          : '$YourChimeSign or 407-864-0625';
+
+                return (
+                  <div
+                    key={key}
+                    className={`p-4 rounded-xl border space-y-2.5 ${
+                      entry.enabled
+                        ? 'bg-surface border-primary/50'
+                        : 'bg-surface-muted/60 border-border opacity-70'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-slab font-bold text-sm text-secondary">
+                        {entry.label}
+                      </span>
+                      <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={entry.enabled}
+                          onChange={(e) =>
+                            setPayDraft((prev) => ({
+                              ...prev,
+                              methods: {
+                                ...prev.methods,
+                                [key]: { ...prev.methods[key], enabled: e.target.checked },
+                              },
+                            }))
+                          }
+                          className="w-4 h-4 accent-[#C9A243]"
+                        />
+                        <span>{entry.enabled ? 'Enabled' : 'Disabled'}</span>
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-text-secondary mb-1">
+                          Handle / Phone / Email
+                        </label>
+                        <input
+                          type="text"
+                          value={entry.handle}
+                          placeholder={placeholderHandle}
+                          onChange={(e) =>
+                            setPayDraft((prev) => ({
+                              ...prev,
+                              methods: {
+                                ...prev.methods,
+                                [key]: { ...prev.methods[key], handle: e.target.value },
+                              },
+                            }))
+                          }
+                          className="input-vellum w-full px-3 py-2 text-xs font-mono"
+                        />
+                      </div>
+
+                      {(key === 'cashapp' || key === 'venmo' || key === 'paypal') && (
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase text-text-secondary mb-1">
+                            Direct HTTPS Link Override (Optional)
+                          </label>
+                          <input
+                            type="url"
+                            value={entry.paymentUrl || ''}
+                            placeholder="https://..."
+                            onChange={(e) =>
+                              setPayDraft((prev) => ({
+                                ...prev,
+                                methods: {
+                                  ...prev.methods,
+                                  [key]: { ...prev.methods[key], paymentUrl: e.target.value },
+                                },
+                              }))
+                            }
+                            className="input-vellum w-full px-3 py-2 text-xs font-mono"
+                          />
+                        </div>
+                      )}
+
+                      <div className="sm:col-span-2">
+                        <label className="block text-[10px] font-bold uppercase text-text-secondary mb-1">
+                          Client Note / Instructions
+                        </label>
+                        <input
+                          type="text"
+                          value={entry.instructions || ''}
+                          onChange={(e) =>
+                            setPayDraft((prev) => ({
+                              ...prev,
+                              methods: {
+                                ...prev.methods,
+                                [key]: { ...prev.methods[key], instructions: e.target.value },
+                              },
+                            }))
+                          }
+                          className="input-vellum w-full px-3 py-2 text-xs"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-border/70">
+              <button
+                type="button"
+                onClick={() => setShowPaymentModal(false)}
+                className="px-4 py-2 rounded-xl text-xs font-bold border border-border cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingPayConfig}
+                className="btn-enamel-red px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider cursor-pointer disabled:opacity-60"
+              >
+                {savingPayConfig ? 'Saving...' : 'Save Accepted Payment Methods'}
               </button>
             </div>
           </form>

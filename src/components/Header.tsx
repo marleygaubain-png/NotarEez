@@ -1,10 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
+  BellRing,
   BookmarkCheck,
+  Briefcase,
   CalendarCheck,
+  CheckCircle2,
   ChevronDown,
   FileCheck2,
+  Gift,
   HelpCircle,
   Mail,
   MapPin,
@@ -22,11 +26,18 @@ import {
   type CustomerNotification,
   type CustomerTabKey,
 } from '../config/siteConfig';
+import {
+  getWebsitePushOptIn,
+  getWebsitePushPermission,
+  isWebsitePushSupported,
+  requestWebsitePushPermission,
+  setWebsitePushOptIn,
+} from '../utils/pushNotifications';
 import { BrandLogo } from './BrandLogo';
 
 export type NavDropdownKey = 'home' | 'services' | 'book' | 'testimonials' | 'account';
-export type AccountSubTabIntent = 'appointments' | 'saved';
-export type HomeSectionId = 'overview' | 'why-choose-us' | 'current-specials';
+export type AccountSubTabIntent = 'appointments' | 'saved' | 'referrals';
+export type HomeSectionId = 'overview' | 'why-choose-us' | 'current-specials' | 'loan-signings';
 
 export interface NavigateOptions {
   section?: HomeSectionId;
@@ -37,6 +48,7 @@ export interface NavigateOptions {
 interface HeaderProps {
   activeTab: CustomerTabKey;
   onNavigate: (tab: CustomerTabKey, options?: NavigateOptions) => void;
+  onOpenLoanSigningModal?: () => void;
   notifications: CustomerNotification[];
   activeBookingsCount: number;
   onMarkAllRead: () => void;
@@ -60,6 +72,7 @@ function formatRelativeTime(timestamp: number): string {
 export function Header({
   activeTab,
   onNavigate,
+  onOpenLoanSigningModal,
   notifications,
   activeBookingsCount,
   onMarkAllRead,
@@ -73,6 +86,26 @@ export function Header({
   const [notifOpen, setNotifOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileExpanded, setMobileExpanded] = useState<NavDropdownKey | null>(null);
+  const [pushPermission, setPushPermission] = useState<NotificationPermission | 'unsupported'>(() =>
+    getWebsitePushPermission()
+  );
+  const [pushOptIn, setPushOptIn] = useState<boolean>(() => getWebsitePushOptIn());
+
+  const handleToggleWebsitePush = async () => {
+    if (!isWebsitePushSupported()) return;
+    if (pushPermission !== 'granted') {
+      const result = await requestWebsitePushPermission();
+      setPushPermission(result);
+      if (result === 'granted') {
+        setWebsitePushOptIn(true);
+        setPushOptIn(true);
+      }
+      return;
+    }
+    const next = !pushOptIn;
+    setWebsitePushOptIn(next);
+    setPushOptIn(next);
+  };
 
   const headerRef = useRef<HTMLElement | null>(null);
   const unreadCount = notifications.filter((n) => n.unread).length;
@@ -281,7 +314,7 @@ export function Header({
                         Serviceable Area
                       </span>
                       <span className="block text-xs text-text-secondary">
-                        Central Florida coverage &amp; negotiable travel tiers
+                        Central Florida coverage &amp; mileage travel tiers
                       </span>
                     </div>
                   </button>
@@ -297,7 +330,7 @@ export function Header({
                         Meet Your Notary
                       </span>
                       <span className="block text-xs text-text-secondary">
-                        Georgina Aubain · Commissioned &amp; E&amp;O Insured
+                        Georgina Aubain · NNA Certified · Bonded &amp; E&amp;O Insured
                       </span>
                     </div>
                   </button>
@@ -363,6 +396,25 @@ export function Header({
                     </span>
                     <span className="text-xs text-text-secondary">
                       Choose your notarial act, location &amp; preferred time
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      setNotifOpen(false);
+                      setMobileMenuOpen(false);
+                      onOpenLoanSigningModal?.();
+                    }}
+                    className="w-full text-left px-4 py-2.5 hover:bg-surface-muted transition-colors flex flex-col cursor-pointer border-y border-border-theme/70"
+                  >
+                    <span className="text-sm font-bold text-primary flex items-center gap-1.5">
+                      <Briefcase className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Request Loan Signing Quote (NNA)</span>
+                    </span>
+                    <span className="text-xs text-text-secondary">
+                      For Title Companies, Escrow Officers, Lenders &amp; Realtors
                     </span>
                   </button>
                   <button
@@ -523,6 +575,42 @@ export function Header({
                     )}
                   </div>
 
+                  {isWebsitePushSupported() && (
+                    <div className="px-4 py-2.5 bg-surface-muted border-b border-border-theme flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {pushPermission === 'granted' && pushOptIn ? (
+                          <CheckCircle2 className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
+                        ) : (
+                          <BellRing className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
+                        )}
+                        <span className="text-[11px] font-semibold text-text-primary truncate">
+                          {pushPermission === 'denied'
+                            ? 'Browser push blocked in settings'
+                            : pushPermission === 'granted' && pushOptIn
+                            ? 'Website Push Alerts Active'
+                            : 'Website Push Alerts'}
+                        </span>
+                      </div>
+                      {pushPermission !== 'denied' && (
+                        <button
+                          type="button"
+                          onClick={handleToggleWebsitePush}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors shrink-0 cursor-pointer ${
+                            pushPermission === 'granted' && pushOptIn
+                              ? 'bg-success/15 text-success border border-success/30 hover:bg-success/25'
+                              : 'btn-enamel-red'
+                          }`}
+                        >
+                          {pushPermission !== 'granted'
+                            ? 'Enable Push'
+                            : pushOptIn
+                            ? 'Mute'
+                            : 'Resume'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   <div className="max-h-72 overflow-y-auto divide-y divide-border-theme">
                     {notifications.length === 0 ? (
                       <div className="p-6 text-center">
@@ -558,7 +646,7 @@ export function Header({
                               {n.message}
                             </p>
                             <span className="inline-block mt-1.5 text-[11px] font-bold text-primary">
-                              View in My Appointments →
+                              View in My Account →
                             </span>
                           </div>
                         </button>
@@ -629,7 +717,7 @@ export function Header({
               {openMenu === 'account' && (
                 <div
                   role="menu"
-                  aria-label="My Appointments menu"
+                  aria-label="My Account menu"
                   className="absolute right-0 mt-2 w-68 card-chrome-enamel text-text-primary py-1.5 z-50 overflow-hidden"
                 >
                   <button
@@ -670,6 +758,23 @@ export function Header({
                       </span>
                       <span className="block text-xs text-text-secondary">
                         Save frequent addresses &amp; document profiles for 1-tap booking
+                      </span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleNavClick('appointments', { accountIntent: 'referrals' })}
+                    className="w-full text-left px-4 py-2.5 hover:bg-surface-muted transition-colors flex items-center gap-3 cursor-pointer"
+                  >
+                    <Gift className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
+                    <div>
+                      <span className="block text-sm font-bold text-primary">
+                        Refer &amp; Earn ($10 Off Travel)
+                      </span>
+                      <span className="block text-xs text-text-secondary">
+                        Share your referral code &amp; track travel credits
                       </span>
                     </div>
                   </button>
@@ -840,6 +945,17 @@ export function Header({
                 </button>
                 <button
                   type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setMobileExpanded(null);
+                    onOpenLoanSigningModal?.();
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-lg text-sm text-primary-light hover:bg-secondary-light font-semibold"
+                >
+                  Request Loan Signing Quote (NNA)
+                </button>
+                <button
+                  type="button"
                   onClick={() =>
                     handleNavClick('appointments', { accountIntent: 'appointments' })
                   }
@@ -853,6 +969,13 @@ export function Header({
                   className="w-full text-left px-3 py-2 rounded-lg text-sm text-on-secondary/90 hover:bg-secondary-light font-semibold"
                 >
                   Saved Signing Details
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('appointments', { accountIntent: 'referrals' })}
+                  className="w-full text-left px-3 py-2 rounded-lg text-sm text-primary-light hover:bg-secondary-light font-semibold"
+                >
+                  Refer &amp; Earn ($10 Travel Credit)
                 </button>
               </div>
             )}
@@ -927,7 +1050,7 @@ export function Header({
                 onClick={onReviewBanner}
                 className="bg-secondary hover:bg-secondary-hover text-primary-light font-extrabold text-xs px-3.5 py-2 rounded-lg shadow transition-colors whitespace-nowrap cursor-pointer border border-primary-light/40"
               >
-                View My Appointment →
+                View My Account →
               </button>
               <button
                 type="button"

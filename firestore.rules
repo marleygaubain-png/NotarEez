@@ -1,8 +1,93 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Global default deny catch-all
     match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidClientProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid',
+          'name',
+          'email',
+          'phone',
+          'role',
+          'pushNotificationsEnabled',
+          'referralCode',
+          'travelCreditBalance',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid == uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.role == 'client'
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
+        && (!('pushNotificationsEnabled' in data) || data.pushNotificationsEnabled is bool)
+        && (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() >= 2 && data.referralCode.size() <= 24))
+        && (!('travelCreditBalance' in data) || (data.travelCreditBalance is number && data.travelCreditBalance >= 0))
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    // Authenticated client account profiles: isolated to the signed-in owner only
+    match /users/{userId} {
+      allow get: if isValidId(userId) && request.auth != null && request.auth.uid == userId;
+      allow create: if isValidId(userId) && request.auth != null && request.auth.uid == userId
+        && isValidClientProfile(request.resource.data, userId);
+      allow update: if isValidId(userId) && request.auth != null && request.auth.uid == userId
+        && isValidClientProfile(request.resource.data, userId)
+        && request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    // Bookings, Inquiries, Chat Threads, Reviews, Settings & Referral Program Collections
+    // Preserves public slot availability checks, confirmation-# lookups, and owner /#owner portal operations
+    match /bookings/{bookingId} {
       allow read, write: if true;
+      match /messages/{messageId} {
+        allow read, write: if true;
+      }
+    }
+
+    match /inquiries/{inquiryId} {
+      allow read, write: if true;
+      match /messages/{messageId} {
+        allow read, write: if true;
+      }
+    }
+
+    match /reviews/{reviewId} {
+      allow read, write: if true;
+    }
+
+    match /settings/{settingId} {
+      allow read, write: if true;
+    }
+
+    match /referralCodes/{code} {
+      allow read, write: if true;
+    }
+
+    match /referralProfiles/{uid} {
+      allow read, write: if true;
+    }
+
+    match /referrals/{referralId} {
+      allow read, write: if true;
+    }
+
+    match /payoutRequests/{payoutId} {
+      allow read, write: if true;
+    }
+
+    match /test/{docId} {
+      allow read: if true;
     }
   }
 }

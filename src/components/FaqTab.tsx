@@ -124,8 +124,8 @@ export function FaqTab({ onNavigate }: FaqTabProps) {
               Talk Directly With {brand.leadNotaryName}
             </h3>
             <p className="text-sm text-chrome-light mt-1.5 leading-relaxed">
-              Call or text {brand.phoneDisplay} for urgent hospital visits, custom travel estimates,
-              or multi-signer appointments across Central Florida.
+              Send an inquiry with your client account for instant email and website push updates,
+              or call {brand.phoneDisplay} for urgent hospital visits across Central Florida.
             </p>
           </div>
           <div className="flex flex-wrap gap-3 shrink-0">

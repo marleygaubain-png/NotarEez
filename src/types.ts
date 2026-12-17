@@ -59,12 +59,93 @@ export type EmailEventType =
   | 'booking_created'
   | 'inquiry_created'
   | 'quote_updated'
+  | 'payment_submitted'
+  | 'payment_confirmed'
   | 'accepted'
   | 'en_route'
   | 'arrived'
   | 'completed'
   | 'chat_message'
   | 'cancelled';
+
+export type PaymentMethodId =
+  | 'cashapp'
+  | 'zelle'
+  | 'venmo'
+  | 'paypal'
+  | 'chime'
+  | 'in_person';
+
+export type PaymentStatus = 'unpaid' | 'submitted_verification' | 'paid';
+
+export interface PaymentMethodEntry {
+  enabled: boolean;
+  label: string;
+  handle: string; // e.g. $Cashtag, @Venmo, email/phone, PayPal.me username, $ChimeSign
+  paymentUrl?: string; // Optional explicit https:// link override
+  instructions?: string;
+}
+
+export interface AcceptedPaymentsConfig {
+  requirePaymentToFinalizeQuote: boolean;
+  recipientDisplayName: string;
+  methods: {
+    cashapp: PaymentMethodEntry;
+    zelle: PaymentMethodEntry;
+    venmo: PaymentMethodEntry;
+    paypal: PaymentMethodEntry;
+    chime: PaymentMethodEntry;
+  };
+}
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethodId, string> = {
+  cashapp: 'Cash App',
+  zelle: 'Zelle',
+  venmo: 'Venmo',
+  paypal: 'PayPal',
+  chime: 'Chime Pay Anyone',
+  in_person: 'Paid in Person',
+};
+
+export const DEFAULT_PAYMENT_CONFIG: AcceptedPaymentsConfig = {
+  requirePaymentToFinalizeQuote: true,
+  recipientDisplayName: 'Georgina Aubain (NotarEez Signing Services)',
+  methods: {
+    cashapp: {
+      enabled: true,
+      label: 'Cash App',
+      handle: '',
+      paymentUrl: '',
+      instructions: 'Include your Booking # in the Cash App "For" note.',
+    },
+    zelle: {
+      enabled: true,
+      label: 'Zelle',
+      handle: '407-864-0625',
+      instructions: 'Send via Zelle to 407-864-0625 or notareezsigning@gmail.com with Booking # in memo.',
+    },
+    venmo: {
+      enabled: true,
+      label: 'Venmo',
+      handle: '',
+      paymentUrl: '',
+      instructions: 'Include your Booking # in the Venmo note.',
+    },
+    paypal: {
+      enabled: true,
+      label: 'PayPal',
+      handle: '',
+      paymentUrl: '',
+      instructions: 'Send via PayPal with your Booking # in the note.',
+    },
+    chime: {
+      enabled: true,
+      label: 'Chime Pay Anyone',
+      handle: '407-864-0625',
+      instructions: 'Open Chime -> Pay Anyone -> search phone/email or $ChimeSign and enter Booking #.',
+    },
+  },
+};
 
 export interface EmailDeliveryLogEntry {
   id: string;
@@ -75,6 +156,97 @@ export interface EmailDeliveryLogEntry {
   resendMessageId?: string;
   error?: string;
   timestamp: string;
+}
+
+export type LoanSigningType =
+  | 'Purchase'
+  | 'Refinance'
+  | 'Seller Package'
+  | 'HELOC'
+  | 'Reverse Mortgage'
+  | 'Other';
+
+export interface LoanSigningQuoteDetails {
+  companyName: string;
+  contactName: string;
+  email: string;
+  phone: string;
+  signingType: LoanSigningType;
+  targetDate: string;
+  targetTime: string;
+  cityZip: string;
+  eDocsPrintingNeeded: boolean;
+  scanBacksRequired: boolean;
+  courierDrop: boolean;
+  additionalNotes?: string;
+}
+
+export interface ClientUserProfile {
+  uid: string;
+  name: string;
+  email: string;
+  phone?: string;
+  role: 'client';
+  pushNotificationsEnabled?: boolean;
+  referralCode?: string;
+  travelCreditBalance?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReferralCodeIndexEntry {
+  code: string;
+  referrerUid: string;
+  referrerFirstName: string;
+  createdAt: string;
+}
+
+export interface ReferralProfile {
+  uid: string;
+  name: string;
+  firstName: string;
+  maskedEmail: string;
+  referralCode: string;
+  travelCreditBalance: number;
+  updatedAt: string;
+}
+
+export interface ReferralRecord {
+  id: string;
+  bookingId: string;
+  referrerUid: string;
+  referrerCode: string;
+  referrerName: string;
+  referredFirstName: string;
+  referredMaskedEmail: string;
+  discountAmount: number;
+  rewardAmount: number;
+  status: 'pending' | 'completed' | 'cancelled';
+  createdAt: string;
+  completedAt?: string;
+}
+
+export type PayoutMethodId = 'gift_card' | 'zelle' | 'cashapp';
+
+export const PAYOUT_METHOD_LABELS: Record<PayoutMethodId, string> = {
+  gift_card: 'Digital Gift Card',
+  zelle: 'Zelle',
+  cashapp: 'CashApp',
+};
+
+export interface PayoutRequest {
+  id: string;
+  uid: string;
+  clientName: string;
+  maskedEmail: string;
+  referralCode: string;
+  amount: number;
+  method: PayoutMethodId;
+  destination: string;
+  status: 'pending' | 'paid';
+  createdAt: string;
+  paidAt?: string;
+  ownerNote?: string;
 }
 
 export interface BookingChatMessage {
@@ -88,6 +260,7 @@ export interface BookingChatMessage {
 
 export interface Booking {
   id: string;
+  userId?: string;
   clientName: string;
   clientEmail: string;
   clientPhone: string;
@@ -101,16 +274,31 @@ export interface Booking {
   timeSlot: string;
   additionalNotes?: string;
   estimatedNotaryFee: number;
+  baseTravelFee?: number;
   estimatedTravelFee: number;
   estimatedTotal: number;
   status: BookingStatus;
   createdAt: string;
+  // Referral & Travel Credit tracking (strictly applied toward Travel Fee per FL Ch. 117)
+  referralCodeUsed?: string;
+  referrerUid?: string;
+  referrerName?: string;
+  referralDiscountAmount?: number;
+  travelCreditApplied?: number;
+  referralRewardFulfilled?: boolean;
   // Upgraded Dispatch CRM, Quote Approval, Slot Locking & Audit fields
   slotLocked?: boolean;
   etaNote?: string;
   statusHistory?: StatusHistoryEntry[];
   pendingQuote?: PendingQuoteUpdate | null;
   emailLog?: EmailDeliveryLogEntry[];
+  // Pay-to-finalize-quote tracking
+  paymentStatus?: PaymentStatus;
+  paymentMethod?: PaymentMethodId;
+  paymentReference?: string;
+  paymentSubmittedAt?: string;
+  paidAt?: string;
+  paidAmount?: number;
   // Lightweight chat metadata synced on the booking doc (actual messages live in bookings/{id}/messages)
   lastMessageAt?: string;
   lastMessagePreview?: string;
@@ -121,11 +309,19 @@ export interface Booking {
 
 export interface ContactInquiry {
   id: string;
+  userId?: string;
+  inquiryType?: 'general' | 'loan_signing_quote';
   name: string;
   email: string;
   phone: string;
   message: string;
+  loanSigningDetails?: LoanSigningQuoteDetails;
   createdAt: string;
+  lastMessageAt?: string;
+  lastMessagePreview?: string;
+  lastMessageSender?: 'owner' | 'client';
+  unreadByOwnerCount?: number;
+  unreadByClientCount?: number;
 }
 
 export const STATUS_META: Record<

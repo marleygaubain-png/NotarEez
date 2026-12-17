@@ -13,6 +13,8 @@ export type ServerEmailEventType =
   | 'booking_created'
   | 'inquiry_created'
   | 'quote_updated'
+  | 'payment_submitted'
+  | 'payment_confirmed'
   | 'accepted'
   | 'en_route'
   | 'arrived'
@@ -34,20 +36,44 @@ export interface EmailBookingPayload {
   date: string;
   timeSlot: string;
   estimatedNotaryFee: number;
+  baseTravelFee?: number;
   estimatedTravelFee: number;
   estimatedTotal: number;
+  referralCodeUsed?: string;
+  referralDiscountAmount?: number;
+  travelCreditApplied?: number;
   additionalNotes?: string;
   etaNote?: string;
   quoteNote?: string;
   cancelReason?: string;
+  paymentStatus?: string;
+  paymentMethodLabel?: string;
+  paymentReference?: string;
+}
+
+export interface EmailLoanSigningDetails {
+  companyName: string;
+  contactName: string;
+  email: string;
+  phone: string;
+  signingType: string;
+  targetDate: string;
+  targetTime: string;
+  cityZip: string;
+  eDocsPrintingNeeded: boolean;
+  scanBacksRequired: boolean;
+  courierDrop: boolean;
+  additionalNotes?: string;
 }
 
 export interface EmailInquiryPayload {
   id: string;
+  inquiryType?: 'general' | 'loan_signing_quote';
   name: string;
   email: string;
   phone?: string;
   message: string;
+  loanSigningDetails?: EmailLoanSigningDetails;
 }
 
 export interface SendEmailRequestBody {
@@ -84,6 +110,8 @@ const VALID_EVENTS = new Set<ServerEmailEventType>([
   'booking_created',
   'inquiry_created',
   'quote_updated',
+  'payment_submitted',
+  'payment_confirmed',
   'accepted',
   'en_route',
   'arrived',
@@ -301,10 +329,31 @@ function renderBookingSummaryTable(b: EmailBookingPayload): string {
         </td>
         <td style="padding:10px 16px;color:#FFFFFF;font-size:13px;font-weight:bold;text-align:right;border-bottom:1px solid #242C3E;">${formatMoney(b.estimatedNotaryFee)}</td>
       </tr>
+      ${(b.referralDiscountAmount || 0) > 0 || (b.travelCreditApplied || 0) > 0 ? `
       <tr>
         <td style="padding:10px 16px;color:#9BA6BC;font-size:13px;border-bottom:1px solid #242C3E;">
-          Agreed Mobile Travel &amp; Convenience Fee<br/>
-          <span style="font-size:11px;color:#7F8BA3;">(Agreed prior to travel, not set by state law)</span>
+          Standard Mobile Travel &amp; Convenience Fee
+        </td>
+        <td style="padding:10px 16px;color:#C5CCDB;font-size:13px;text-align:right;border-bottom:1px solid #242C3E;">${formatMoney(b.baseTravelFee ?? (b.estimatedTravelFee + (b.referralDiscountAmount || 0) + (b.travelCreditApplied || 0)))}</td>
+      </tr>` : ''}
+      ${(b.referralDiscountAmount || 0) > 0 ? `
+      <tr>
+        <td style="padding:10px 16px;color:#95D5B2;font-size:13px;border-bottom:1px solid #242C3E;">
+          Referral Discount (${escapeHtml(b.referralCodeUsed || 'CODE')}) — Applied to Travel Fee Only
+        </td>
+        <td style="padding:10px 16px;color:#95D5B2;font-size:13px;font-weight:bold;text-align:right;border-bottom:1px solid #242C3E;">-${formatMoney(b.referralDiscountAmount)}</td>
+      </tr>` : ''}
+      ${(b.travelCreditApplied || 0) > 0 ? `
+      <tr>
+        <td style="padding:10px 16px;color:#95D5B2;font-size:13px;border-bottom:1px solid #242C3E;">
+          Earned Travel Credit Applied — Travel Fee Only
+        </td>
+        <td style="padding:10px 16px;color:#95D5B2;font-size:13px;font-weight:bold;text-align:right;border-bottom:1px solid #242C3E;">-${formatMoney(b.travelCreditApplied)}</td>
+      </tr>` : ''}
+      <tr>
+        <td style="padding:10px 16px;color:#9BA6BC;font-size:13px;border-bottom:1px solid #242C3E;">
+          ${(b.referralDiscountAmount || 0) > 0 || (b.travelCreditApplied || 0) > 0 ? 'Net Agreed Mobile Travel &amp; Convenience Fee' : 'Agreed Mobile Travel &amp; Convenience Fee'}<br/>
+          <span style="font-size:11px;color:#7F8BA3;">(Agreed prior to travel, not set by state law; statutory act fees are never discounted)</span>
         </td>
         <td style="padding:10px 16px;color:#FFFFFF;font-size:13px;font-weight:bold;text-align:right;border-bottom:1px solid #242C3E;">${formatMoney(b.estimatedTravelFee)}</td>
       </tr>
@@ -327,52 +376,96 @@ function buildEmailsForEvent(
     if (!inquiry || !isValidEmail(inquiry.email)) {
       return { emails: [], validationError: 'Valid inquiry payload and email are required.' };
     }
+    const isLoanQuote = inquiry.inquiryType === 'loan_signing_quote' && Boolean(inquiry.loanSigningDetails);
+    const lsd = inquiry.loanSigningDetails;
+    const reqList = lsd
+      ? [
+          lsd.eDocsPrintingNeeded ? 'E-Docs / Printing Needed' : null,
+          lsd.scanBacksRequired ? 'Scan-Backs Required' : null,
+          lsd.courierDrop ? 'FedEx / UPS Courier Drop' : null,
+        ].filter(Boolean).join(' • ') || 'Standard Closing Package'
+      : '';
+
+    const loanDetailsTable = lsd
+      ? `
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#181E2D;border:1px solid #8A6A24;border-radius:12px;margin-bottom:14px;">
+          <tr><td colspan="2" style="padding:10px 16px;background-color:#1E1A11;color:#F2DC9B;font-size:11px;font-weight:bold;letter-spacing:1.2px;text-transform:uppercase;border-bottom:1px solid #8A6A24;">Loan Signing Quote (NNA Certified Signing Agent)</td></tr>
+          <tr><td style="padding:10px 16px;color:#9BA6BC;border-bottom:1px solid #242C3E;width:36%;">Company / Title Agency</td><td style="padding:10px 16px;color:#FFFFFF;font-weight:bold;border-bottom:1px solid #242C3E;">${escapeHtml(lsd.companyName)}</td></tr>
+          <tr><td style="padding:10px 16px;color:#9BA6BC;border-bottom:1px solid #242C3E;">Contact</td><td style="padding:10px 16px;color:#FFFFFF;border-bottom:1px solid #242C3E;">${escapeHtml(lsd.contactName)} (${escapeHtml(lsd.phone)} • ${escapeHtml(lsd.email)})</td></tr>
+          <tr><td style="padding:10px 16px;color:#9BA6BC;border-bottom:1px solid #242C3E;">Signing Type</td><td style="padding:10px 16px;color:#F2DC9B;font-weight:bold;border-bottom:1px solid #242C3E;">${escapeHtml(lsd.signingType)}</td></tr>
+          <tr><td style="padding:10px 16px;color:#9BA6BC;border-bottom:1px solid #242C3E;">Target Date &amp; Time</td><td style="padding:10px 16px;color:#FFFFFF;border-bottom:1px solid #242C3E;">${escapeHtml(lsd.targetDate)} at ${escapeHtml(lsd.targetTime)}</td></tr>
+          <tr><td style="padding:10px 16px;color:#9BA6BC;border-bottom:1px solid #242C3E;">Signing City / ZIP</td><td style="padding:10px 16px;color:#FFFFFF;border-bottom:1px solid #242C3E;">${escapeHtml(lsd.cityZip)}</td></tr>
+          <tr><td style="padding:10px 16px;color:#9BA6BC;border-bottom:1px solid #242C3E;">Print &amp; Logistics</td><td style="padding:10px 16px;color:#FFFFFF;border-bottom:1px solid #242C3E;">${escapeHtml(reqList)}</td></tr>
+          ${lsd.additionalNotes ? `<tr><td style="padding:10px 16px;color:#9BA6BC;vertical-align:top;">Closing Notes</td><td style="padding:10px 16px;color:#FFFFFF;white-space:pre-line;">${escapeHtml(lsd.additionalNotes)}</td></tr>` : ''}
+        </table>
+      `
+      : '';
+
     const ownerHtml = renderEmailShell({
-      preheader: `New inquiry from ${inquiry.name}`,
-      badge: 'New Dispatch Inquiry',
-      title: `New Inquiry from ${inquiry.name}`,
-      subtitle: 'Received via NotarEez storefront contact / after-hours request.',
+      preheader: isLoanQuote
+        ? `New NNA Loan Signing Quote request from ${lsd?.companyName || inquiry.name}`
+        : `New inquiry from ${inquiry.name}`,
+      badge: isLoanQuote ? 'Loan Signing Quote (NNA)' : 'New Dispatch Inquiry',
+      title: isLoanQuote
+        ? `Loan Signing Quote: ${lsd?.signingType || 'Closing'} (${lsd?.companyName || inquiry.name})`
+        : `New Inquiry from ${inquiry.name}`,
+      subtitle: isLoanQuote
+        ? `Requested by ${inquiry.name} (${lsd?.companyName || ''})`
+        : 'Received via NotarEez storefront contact / after-hours request.',
       bodyHtml: `
-        <p style="margin:0 0 14px 0;">A potential client submitted a new inquiry:</p>
+        <p style="margin:0 0 14px 0;">${isLoanQuote ? 'A Title Company / Lender submitted a dedicated NNA Loan Signing Quote request:' : 'A potential client submitted a new inquiry:'}</p>
+        ${loanDetailsTable}
+        ${!isLoanQuote ? `
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#181E2D;border:1px solid #2E374C;border-radius:12px;">
           <tr><td style="padding:10px 16px;color:#9BA6BC;border-bottom:1px solid #242C3E;width:32%;">Name</td><td style="padding:10px 16px;color:#FFFFFF;font-weight:bold;border-bottom:1px solid #242C3E;">${escapeHtml(inquiry.name)}</td></tr>
           <tr><td style="padding:10px 16px;color:#9BA6BC;border-bottom:1px solid #242C3E;">Email</td><td style="padding:10px 16px;color:#F2DC9B;border-bottom:1px solid #242C3E;">${escapeHtml(inquiry.email)}</td></tr>
           <tr><td style="padding:10px 16px;color:#9BA6BC;border-bottom:1px solid #242C3E;">Phone</td><td style="padding:10px 16px;color:#FFFFFF;border-bottom:1px solid #242C3E;">${escapeHtml(inquiry.phone || 'Not provided')}</td></tr>
           <tr><td style="padding:12px 16px;color:#9BA6BC;vertical-align:top;">Message</td><td style="padding:12px 16px;color:#FFFFFF;white-space:pre-line;">${escapeHtml(inquiry.message)}</td></tr>
-        </table>
+        </table>` : ''}
       `,
       ctaLabel: 'Open Owner Command Center',
       ctaUrl: `${siteUrl}/#owner`,
     });
 
     const clientHtml = renderEmailShell({
-      preheader: 'We received your message at NotarEez Signing Services.',
-      badge: 'Inquiry Received',
-      title: 'Thank You for Reaching Out',
-      subtitle: 'Georgina has received your request and will respond promptly.',
+      preheader: isLoanQuote
+        ? 'We received your NNA Loan Signing Quote request at NotarEez Signing Services.'
+        : 'We received your message at NotarEez Signing Services.',
+      badge: isLoanQuote ? 'Loan Signing Quote Received (NNA)' : 'Inquiry Received',
+      title: isLoanQuote ? 'Loan Signing Quote Request Received' : 'Thank You for Reaching Out',
+      subtitle: 'Georgina Aubain (NNA Certified Signing Agent) will respond promptly.',
       bodyHtml: `
         <p style="margin:0 0 12px 0;">Hello ${escapeHtml(inquiry.name)},</p>
-        <p style="margin:0 0 14px 0;">Thank you for contacting <strong>NotarEez Signing Services</strong>. We received your inquiry and will get back to you shortly with availability and an upfront quote.</p>
-        <div style="background-color:#181E2D;border-left:3px solid #D4B46A;padding:12px 16px;border-radius:8px;color:#D6DCE8;white-space:pre-line;">
+        <p style="margin:0 0 14px 0;">Thank you for contacting <strong>NotarEez Signing Services</strong>. ${isLoanQuote ? 'We received your closing package quote request and will confirm availability and an itemized flat closing fee shortly.' : 'We received your inquiry and will get back to you shortly with availability and an upfront quote.'}</p>
+        ${loanDetailsTable}
+        ${!isLoanQuote ? `<div style="background-color:#181E2D;border-left:3px solid #D4B46A;padding:12px 16px;border-radius:8px;color:#D6DCE8;white-space:pre-line;">
           ${escapeHtml(inquiry.message)}
-        </div>
-        <p style="margin:16px 0 0 0;font-size:13px;color:#B8C0D0;">Need urgent hospital, nursing home, or same-day notarization? Call or text Georgina directly at <strong style="color:#F2DC9B;">(407) 864-0625</strong>.</p>
+        </div>` : ''}
+        <p style="margin:16px 0 0 0;font-size:13px;color:#B8C0D0;">Sign in anytime to your NotarEez account to message Georgina directly, receive website push alerts, or call <strong style="color:#F2DC9B;">(407) 864-0625</strong> for urgent closings or same-day signings.</p>
       `,
-      ctaLabel: 'Visit NotarEez',
-      ctaUrl: siteUrl,
+      ctaLabel: 'Open Client Portal',
+      ctaUrl: `${siteUrl}/#appointments`,
     });
 
     return {
       emails: [
         {
           to: ownerEmail,
-          subject: sanitizeHeaderText(`[NotarEez Inquiry] New Request from ${inquiry.name}`),
+          subject: sanitizeHeaderText(
+            isLoanQuote
+              ? `[Loan Signing Quote (NNA)] ${lsd?.companyName || inquiry.name} — ${lsd?.signingType || 'Closing'}`
+              : `[NotarEez Inquiry] New Request from ${inquiry.name}`
+          ),
           html: ownerHtml,
           replyTo: inquiry.email.trim(),
         },
         {
           to: inquiry.email.trim(),
-          subject: sanitizeHeaderText(`We Received Your Inquiry — NotarEez Signing Services`),
+          subject: sanitizeHeaderText(
+            isLoanQuote
+              ? `Loan Signing Quote Request Received — NotarEez Signing Services`
+              : `We Received Your Inquiry — NotarEez Signing Services`
+          ),
           html: clientHtml,
           replyTo: ownerEmail,
         },
@@ -399,7 +492,7 @@ function buildEmailsForEvent(
           <p style="margin:0 0 14px 0;">Thank you for choosing <strong>NotarEez Signing Services</strong>. Your mobile notary request is now in Georgina's queue for quick review and slot confirmation.</p>
           ${renderBookingSummaryTable(booking)}
           ${booking.additionalNotes ? `<p style="margin:12px 0;font-size:13px;color:#C5CCDB;"><strong style="color:#F2DC9B;">Your Notes:</strong> ${escapeHtml(booking.additionalNotes)}</p>` : ''}
-          <p style="margin:12px 0 0 0;font-size:13px;color:#B8C0D0;">You can track live status updates, approve quotes, or message Georgina anytime from your Appointments portal.</p>
+          <p style="margin:12px 0 0 0;font-size:13px;color:#B8C0D0;">You can track live status updates, approve quotes, or message Georgina anytime from your My Account portal.</p>
         `,
         ctaLabel: 'Track Your Appointment',
         ctaUrl: clientPortalUrl,
@@ -442,17 +535,20 @@ function buildEmailsForEvent(
 
     case 'quote_updated': {
       const clientHtml = renderEmailShell({
-        preheader: `Updated quote ready for your approval — Total ${formatMoney(booking.estimatedTotal)}.`,
-        badge: 'Action Required • Updated Quote',
-        title: 'Your Updated Mobile Notary Quote Is Ready',
-        subtitle: `Please review and approve to lock in ${booking.date} at ${booking.timeSlot}.`,
+        preheader: `Updated quote ready — Pay ${formatMoney(booking.estimatedTotal)} via Cash App, Zelle, Venmo, PayPal, or Chime to finalize.`,
+        badge: 'Action Required • Pay to Finalize Quote',
+        title: 'Your Quote Is Ready — Pay to Lock Your Slot',
+        subtitle: `Proposed Slot: ${booking.date} at ${booking.timeSlot} • Total ${formatMoney(booking.estimatedTotal)}`,
         bodyHtml: `
           <p style="margin:0 0 12px 0;">Hello ${escapeHtml(booking.clientName)},</p>
-          <p style="margin:0 0 14px 0;">Georgina has prepared an updated, all-inclusive quote for your mobile signing request. Your time slot will be locked in as soon as you tap <strong>Approve Quote</strong>.</p>
+          <p style="margin:0 0 14px 0;">Georgina has prepared your itemized mobile notary quote. To finalize this quote and lock your time slot on our schedule, open <strong>My Account</strong> and complete payment via your choice of <strong>Cash App, Zelle, Venmo, PayPal, or Chime Pay Anyone</strong>.</p>
           ${booking.quoteNote ? `<div style="margin:14px 0;background-color:#1E1A11;border-left:3px solid #D4B46A;padding:12px 16px;border-radius:8px;color:#F3EFE4;font-size:13px;"><strong style="color:#F2DC9B;">Note from Georgina:</strong> ${escapeHtml(booking.quoteNote)}</div>` : ''}
           ${renderBookingSummaryTable(booking)}
+          <div style="margin-top:12px;background-color:#181E2D;border:1px solid #2E374C;border-radius:10px;padding:12px 16px;font-size:12px;color:#C5CCDB;">
+            <strong style="color:#F2DC9B;">Accepted Payment Apps:</strong> Cash App &bull; Zelle &bull; Venmo &bull; PayPal &bull; Chime Pay Anyone. Use reference <strong style="color:#FFFFFF;">#${escapeHtml(booking.id)}</strong> in your payment memo, then tap <em>I've Sent Payment</em> in your portal.
+          </div>
         `,
-        ctaLabel: 'Review & Approve Quote Now',
+        ctaLabel: 'Pay & Finalize Quote Now',
         ctaUrl: clientPortalUrl,
       });
 
@@ -460,7 +556,101 @@ function buildEmailsForEvent(
         emails: [
           {
             to: booking.clientEmail.trim(),
-            subject: sanitizeHeaderText(`Action Required: Approve Your NotarEez Quote (#${booking.id})`),
+            subject: sanitizeHeaderText(`Action Required: Pay & Finalize Your NotarEez Quote (#${booking.id})`),
+            html: clientHtml,
+            replyTo: ownerEmail,
+          },
+        ],
+      };
+    }
+
+    case 'payment_submitted': {
+      const methodLabel = booking.paymentMethodLabel || 'Mobile Payment';
+      const refText = booking.paymentReference?.trim() || 'Not provided';
+
+      const ownerHtml = renderEmailShell({
+        preheader: `${booking.clientName} marked ${formatMoney(booking.estimatedTotal)} paid via ${methodLabel} for #${booking.id}.`,
+        badge: 'Verify Payment & Lock Slot',
+        title: `Client Submitted Payment (${methodLabel})`,
+        subtitle: `#${booking.id} • ${formatMoney(booking.estimatedTotal)} • ${booking.date} at ${booking.timeSlot}`,
+        bodyHtml: `
+          <p style="margin:0 0 12px 0;"><strong>${escapeHtml(booking.clientName)}</strong> selected <strong>${escapeHtml(methodLabel)}</strong> to finalize their quote and tapped <em>I've Sent Payment</em>.</p>
+          <div style="margin:14px 0;background-color:#1E1A11;border:1px solid #D4B46A;border-radius:12px;padding:14px 16px;font-size:13px;">
+            <div style="color:#F2DC9B;font-weight:bold;text-transform:uppercase;font-size:11px;letter-spacing:1px;">Payment Verification Details</div>
+            <div style="margin-top:8px;color:#FFFFFF;">
+              <strong>Method:</strong> ${escapeHtml(methodLabel)}<br/>
+              <strong>Amount Due:</strong> ${formatMoney(booking.estimatedTotal)}<br/>
+              <strong>Sender Handle / Ref #:</strong> ${escapeHtml(refText)}
+            </div>
+          </div>
+          ${renderBookingSummaryTable(booking)}
+          <p style="margin:12px 0 0 0;font-size:12px;color:#C5CCDB;">Check your ${escapeHtml(methodLabel)} app, then tap <strong>Verify Payment &amp; Lock Slot</strong> inside Pending &amp; Quotes.</p>
+        `,
+        ctaLabel: 'Verify Payment in Owner Portal',
+        ctaUrl: ownerPortalUrl,
+      });
+
+      const clientHtml = renderEmailShell({
+        preheader: `We received your ${methodLabel} payment submission for #${booking.id}.`,
+        badge: 'Payment Verification Pending',
+        title: 'Thank You! Payment Submission Received',
+        subtitle: `Reference #${booking.id} • ${formatMoney(booking.estimatedTotal)} via ${methodLabel}`,
+        bodyHtml: `
+          <p style="margin:0 0 12px 0;">Hello ${escapeHtml(booking.clientName)},</p>
+          <p style="margin:0 0 14px 0;">We recorded your <strong>${escapeHtml(methodLabel)}</strong> payment notice (${escapeHtml(refText)}). As soon as Georgina verifies the transfer, your appointment slot for <strong>${escapeHtml(booking.date)} at ${escapeHtml(booking.timeSlot)}</strong> will be officially locked and confirmed.</p>
+          ${renderBookingSummaryTable(booking)}
+        `,
+        ctaLabel: 'View Status in My Account',
+        ctaUrl: clientPortalUrl,
+      });
+
+      return {
+        emails: [
+          {
+            to: ownerEmail,
+            subject: sanitizeHeaderText(`[Verify Payment] ${booking.clientName} — ${formatMoney(booking.estimatedTotal)} via ${methodLabel} (#${booking.id})`),
+            html: ownerHtml,
+            replyTo: booking.clientEmail.trim(),
+          },
+          {
+            to: booking.clientEmail.trim(),
+            subject: sanitizeHeaderText(`Payment Submission Received (#${booking.id}) — NotarEez`),
+            html: clientHtml,
+            replyTo: ownerEmail,
+          },
+        ],
+      };
+    }
+
+    case 'payment_confirmed': {
+      const methodLabel = booking.paymentMethodLabel || 'Online Payment';
+      const clientHtml = renderEmailShell({
+        preheader: `Payment verified (${formatMoney(booking.estimatedTotal)} via ${methodLabel}) — Slot Locked!`,
+        badge: 'Paid & Slot Locked',
+        title: 'Payment Verified & Appointment Confirmed',
+        subtitle: `${booking.date} at ${booking.timeSlot} — ${formatMoney(booking.estimatedTotal)} Paid via ${methodLabel}`,
+        bodyHtml: `
+          <p style="margin:0 0 12px 0;">Hello ${escapeHtml(booking.clientName)},</p>
+          <p style="margin:0 0 14px 0;">Thank you! Your payment of <strong>${formatMoney(booking.estimatedTotal)}</strong> via <strong>${escapeHtml(methodLabel)}</strong> has been verified and your hourly appointment slot is officially locked on Georgina's schedule.</p>
+          ${booking.paymentReference ? `<p style="margin:0 0 12px 0;font-size:12px;color:#C5CCDB;"><strong>Payment Reference:</strong> ${escapeHtml(booking.paymentReference)}</p>` : ''}
+          ${renderBookingSummaryTable(booking)}
+          <div style="margin-top:16px;background-color:#17221B;border:1px solid #2D6A4F;border-radius:10px;padding:14px 16px;font-size:13px;color:#D8F3DC;">
+            <div style="font-weight:bold;color:#95D5B2;margin-bottom:6px;text-transform:uppercase;letter-spacing:0.8px;font-size:11px;">Important Florida Signing Checklist</div>
+            <ul style="margin:0;padding-left:18px;line-height:1.6;">
+              <li>Please have a <strong>valid, unexpired government-issued photo ID</strong> ready for every signer.</li>
+              <li><strong>Do not sign your documents</strong> before Georgina arrives.</li>
+            </ul>
+          </div>
+        `,
+        ctaLabel: 'Track Appointment & Live ETA',
+        ctaUrl: clientPortalUrl,
+      });
+
+      return {
+        emails: [
+          {
+            to: booking.clientEmail.trim(),
+            subject: sanitizeHeaderText(`Payment Confirmed & Slot Locked: ${booking.date} ${booking.timeSlot} (#${booking.id})`),
             html: clientHtml,
             replyTo: ownerEmail,
           },
@@ -607,9 +797,39 @@ function buildEmailsForEvent(
                 ${formatMoney(booking.estimatedNotaryFee)}
               </td>
             </tr>
+            ${(booking.referralDiscountAmount || 0) > 0 || (booking.travelCreditApplied || 0) > 0 ? `
             <tr>
               <td style="padding:12px 16px;color:#FFFFFF;font-size:13px;border-bottom:1px solid #242C3E;">
-                <strong>Agreed Mobile Travel &amp; Convenience Fee</strong><br/>
+                <strong>Standard Mobile Travel &amp; Convenience Fee</strong><br/>
+                <span style="font-size:12px;color:#9BA6BC;">Base travel fee prior to referral/reward credits.</span>
+              </td>
+              <td style="padding:12px 16px;color:#C5CCDB;font-size:14px;text-align:right;border-bottom:1px solid #242C3E;vertical-align:top;">
+                ${formatMoney(booking.baseTravelFee ?? (booking.estimatedTravelFee + (booking.referralDiscountAmount || 0) + (booking.travelCreditApplied || 0)))}
+              </td>
+            </tr>` : ''}
+            ${(booking.referralDiscountAmount || 0) > 0 ? `
+            <tr>
+              <td style="padding:12px 16px;color:#95D5B2;font-size:13px;border-bottom:1px solid #242C3E;">
+                <strong>Referral Discount (${escapeHtml(booking.referralCodeUsed || 'CODE')})</strong><br/>
+                <span style="font-size:12px;color:#9BA6BC;">Applied strictly to Mobile Travel Fee per Fla. Stat. Ch. 117.</span>
+              </td>
+              <td style="padding:12px 16px;color:#95D5B2;font-size:14px;font-weight:bold;text-align:right;border-bottom:1px solid #242C3E;vertical-align:top;">
+                -${formatMoney(booking.referralDiscountAmount)}
+              </td>
+            </tr>` : ''}
+            ${(booking.travelCreditApplied || 0) > 0 ? `
+            <tr>
+              <td style="padding:12px 16px;color:#95D5B2;font-size:13px;border-bottom:1px solid #242C3E;">
+                <strong>Earned Travel Credit Applied</strong><br/>
+                <span style="font-size:12px;color:#9BA6BC;">Applied strictly to Mobile Travel Fee per Fla. Stat. Ch. 117.</span>
+              </td>
+              <td style="padding:12px 16px;color:#95D5B2;font-size:14px;font-weight:bold;text-align:right;border-bottom:1px solid #242C3E;vertical-align:top;">
+                -${formatMoney(booking.travelCreditApplied)}
+              </td>
+            </tr>` : ''}
+            <tr>
+              <td style="padding:12px 16px;color:#FFFFFF;font-size:13px;border-bottom:1px solid #242C3E;">
+                <strong>${(booking.referralDiscountAmount || 0) > 0 || (booking.travelCreditApplied || 0) > 0 ? 'Net Agreed Mobile Travel &amp; Convenience Fee' : 'Agreed Mobile Travel &amp; Convenience Fee'}</strong><br/>
                 <span style="font-size:12px;color:#9BA6BC;">Agreed prior to travel; mobile dispatch &amp; convenience fee is separate from and not set by Florida state law.</span>
               </td>
               <td style="padding:12px 16px;color:#FFFFFF;font-size:14px;font-weight:bold;text-align:right;border-bottom:1px solid #242C3E;vertical-align:top;">
@@ -618,7 +838,7 @@ function buildEmailsForEvent(
             </tr>
             <tr>
               <td style="padding:14px 16px;background-color:#1E1A11;color:#F2DC9B;font-size:15px;font-weight:bold;">
-                Total Paid / Due
+                ${booking.paymentStatus === 'paid' ? `Total Paid (${escapeHtml(booking.paymentMethodLabel || 'Paid')})` : 'Total Paid / Due'}
               </td>
               <td style="padding:14px 16px;background-color:#1E1A11;color:#F2DC9B;font-size:18px;font-weight:bold;text-align:right;">
                 ${formatMoney(booking.estimatedTotal)}
@@ -675,7 +895,7 @@ function buildEmailsForEvent(
             Reply directly inside the portal to keep your full message history synchronized in real time.
           </p>
         `,
-        ctaLabel: isFromOwner ? 'Reply in My Appointments' : 'Reply in Owner Messages',
+        ctaLabel: isFromOwner ? 'Reply in My Account' : 'Reply in Owner Messages',
         ctaUrl: targetUrl,
       });
 

@@ -4,6 +4,7 @@ import {
   EmailDeliveryLogEntry,
   EmailEventType,
   NOTARY_SERVICES,
+  PAYMENT_METHOD_LABELS,
 } from '../types';
 
 export interface DispatchEmailResponse {
@@ -35,12 +36,21 @@ function toBookingEmailPayload(
     date: booking.date,
     timeSlot: booking.timeSlot,
     estimatedNotaryFee: booking.estimatedNotaryFee,
+    baseTravelFee: booking.baseTravelFee,
     estimatedTravelFee: booking.estimatedTravelFee,
     estimatedTotal: booking.estimatedTotal,
+    referralCodeUsed: booking.referralCodeUsed,
+    referralDiscountAmount: booking.referralDiscountAmount,
+    travelCreditApplied: booking.travelCreditApplied,
     additionalNotes: booking.additionalNotes,
     etaNote: extra?.etaNote ?? booking.etaNote,
     quoteNote: extra?.quoteNote ?? booking.pendingQuote?.note,
     cancelReason: extra?.cancelReason,
+    paymentStatus: booking.paymentStatus,
+    paymentMethodLabel: booking.paymentMethod
+      ? PAYMENT_METHOD_LABELS[booking.paymentMethod]
+      : undefined,
+    paymentReference: booking.paymentReference,
   };
 }
 

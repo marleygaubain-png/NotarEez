@@ -3,13 +3,16 @@ import {
   Activity,
   ArrowRight,
   Award,
+  Briefcase,
   Building,
   CalendarCheck,
   CheckCircle2,
   Clock,
   FileCheck2,
+  FileSpreadsheet,
   Heart,
   Home,
+  Info,
   MapPin,
   Milestone,
   Phone,
@@ -34,6 +37,7 @@ interface HomeTabProps {
   onSubmitReview: (input: ReviewDraftInput) => Promise<void>;
   onQuickSchedule: (prefill: BookingPrefill) => void;
   onQuickBookService: (serviceId: string) => void;
+  onOpenLoanSigningModal: () => void;
   onNavigate: (tab: CustomerTabKey, options?: NavigateOptions) => void;
 }
 
@@ -59,27 +63,32 @@ export function HomeTab({
   onSubmitReview,
   onQuickSchedule,
   onQuickBookService,
+  onOpenLoanSigningModal,
   onNavigate,
 }: HomeTabProps) {
   const { brand, hero, copy, serviceArea, navigation, services, travelOptions } = siteConfig;
 
-  const [signingMode, setSigningMode] = useState<'standard' | 'special'>('standard');
+  const [signingMode, setSigningMode] = useState<'standard' | 'special' | 'loan'>('standard');
   const [serviceId, setServiceId] = useState<string>(services[0].id);
   const [quantity, setQuantity] = useState<number>(1);
   const [locationType, setLocationType] = useState<string>('home');
   const [cityHint, setCityHint] = useState<string>('');
 
-  const handleModeSwitch = (mode: 'standard' | 'special') => {
+  const handleModeSwitch = (mode: 'standard' | 'special' | 'loan') => {
     setSigningMode(mode);
     if (mode === 'special') {
       setServiceId('marriage');
-    } else if (serviceId === 'marriage') {
+    } else if (mode === 'standard' && serviceId === 'marriage') {
       setServiceId('acknowledgment');
     }
   };
 
   const handleWidgetSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (signingMode === 'loan') {
+      onOpenLoanSigningModal();
+      return;
+    }
     onQuickSchedule({
       serviceId,
       quantity,
@@ -129,10 +138,12 @@ export function HomeTab({
                     {hero.trustBadges.map((badge, idx) => (
                       <span
                         key={badge}
-                        className="badge-navy-chrome inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[11px] sm:text-xs"
+                        className="badge-navy-chrome inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] sm:text-xs"
                       >
                         {idx === 0 ? (
                           <Scale className="w-3.5 h-3.5 text-primary-light" aria-hidden="true" />
+                        ) : badge.toLowerCase().includes('nna') ? (
+                          <Award className="w-3.5 h-3.5 text-primary-light" aria-hidden="true" />
                         ) : (
                           <ShieldCheck
                             className="w-3.5 h-3.5 text-primary-light"
@@ -227,28 +238,28 @@ export function HomeTab({
                   <div
                     role="tablist"
                     aria-label="Signing category"
-                    className="grid grid-cols-2 gap-1.5 bg-surface-muted p-1 rounded-xl border border-border-theme"
+                    className="grid grid-cols-3 gap-1 bg-surface-muted p-1 rounded-xl border border-border-theme"
                   >
                     <button
                       type="button"
                       role="tab"
                       aria-selected={signingMode === 'standard'}
                       onClick={() => handleModeSwitch('standard')}
-                      className={`flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
+                      className={`flex items-center justify-center gap-1 py-2.5 px-1.5 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${
                         signingMode === 'standard'
                           ? 'bg-secondary text-primary-light shadow-sm border border-primary/40'
                           : 'text-text-secondary hover:text-text-primary hover:bg-surface/70'
                       }`}
                     >
                       <Scale className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>Notarial Act ($10)</span>
+                      <span>Act ($10)</span>
                     </button>
                     <button
                       type="button"
                       role="tab"
                       aria-selected={signingMode === 'special'}
                       onClick={() => handleModeSwitch('special')}
-                      className={`flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
+                      className={`flex items-center justify-center gap-1 py-2.5 px-1.5 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${
                         signingMode === 'special'
                           ? 'bg-secondary text-primary-light shadow-sm border border-primary/40'
                           : 'text-text-secondary hover:text-text-primary hover:bg-surface/70'
@@ -257,108 +268,156 @@ export function HomeTab({
                       <Heart className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       <span>Marriage ($30)</span>
                     </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={signingMode === 'loan'}
+                      onClick={() => handleModeSwitch('loan')}
+                      className={`flex items-center justify-center gap-1 py-2.5 px-1.5 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${
+                        signingMode === 'loan'
+                          ? 'bg-secondary text-primary-light shadow-sm border border-primary/40'
+                          : 'text-text-secondary hover:text-text-primary hover:bg-surface/70'
+                      }`}
+                    >
+                      <Briefcase className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Loan (NNA)</span>
+                    </button>
                   </div>
 
-                  {/* Select Notarial Service */}
-                  <div>
-                    <label
-                      htmlFor="hero-service-select"
-                      className="block text-xs font-extrabold uppercase tracking-wide text-text-secondary mb-1"
-                    >
-                      Select Florida Notarial Service
-                    </label>
-                    <select
-                      id="hero-service-select"
-                      value={serviceId}
-                      onChange={(e) => {
-                        setServiceId(e.target.value);
-                        setSigningMode(e.target.value === 'marriage' ? 'special' : 'standard');
-                      }}
-                      className="input-vellum w-full px-3.5 py-2.5 text-sm font-semibold min-h-[44px]"
-                    >
-                      {services.map((srv) => (
-                        <option key={srv.id} value={srv.id}>
-                          {srv.name} — ${srv.fee} ({srv.feeLabel})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  {signingMode === 'loan' ? (
+                    <div className="space-y-4">
+                      <div className="p-4 rounded-xl bg-surface-muted border border-border-theme space-y-2">
+                        <div className="flex items-center gap-2 text-primary font-extrabold text-xs uppercase tracking-wider">
+                          <Award className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <span>NNA Certified Closing Packages</span>
+                        </div>
+                        <p className="text-xs text-text-secondary leading-relaxed">
+                          Title companies, escrow officers, lenders, and Realtors receive dedicated
+                          closing package quotes—including dual-tray e-doc printing, scan-backs, and
+                          same-day FedEx/UPS courier drops.
+                        </p>
+                        <ul className="text-[11px] font-semibold text-secondary space-y-1 pt-1">
+                          <li>• Buyer &amp; Seller Closings · Refinances</li>
+                          <li>• HELOCs · Reverse Mortgages · Loan Mods</li>
+                        </ul>
+                      </div>
 
-                  {/* Quantity & Venue Type */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label
-                        htmlFor="hero-act-qty"
-                        className="block text-xs font-extrabold uppercase tracking-wide text-text-secondary mb-1"
+                      <button
+                        type="submit"
+                        className="w-full inline-flex items-center justify-center gap-2 btn-enamel-red uppercase text-xs sm:text-sm py-3.5 px-5 rounded-xl min-h-[46px]"
                       >
-                        Number of Acts
-                      </label>
-                      <input
-                        id="hero-act-qty"
-                        type="number"
-                        min={1}
-                        max={25}
-                        value={quantity}
-                        onChange={(e) =>
-                          setQuantity(Math.max(1, parseInt(e.target.value, 10) || 1))
-                        }
-                        className="input-vellum w-full px-3.5 py-2.5 text-sm font-mono font-bold tabular-nums min-h-[44px]"
-                      />
+                        <Briefcase className="w-4 h-4" aria-hidden="true" />
+                        <span>Request a Loan Signing Quote</span>
+                      </button>
+
+                      <p className="text-[11px] text-text-secondary text-center leading-snug">
+                        Loan signings are quoted separately from standard $10/act bookings.
+                      </p>
                     </div>
+                  ) : (
+                    <>
+                      {/* Select Notarial Service */}
+                      <div>
+                        <label
+                          htmlFor="hero-service-select"
+                          className="block text-xs font-extrabold uppercase tracking-wide text-text-secondary mb-1"
+                        >
+                          Select Florida Notarial Service
+                        </label>
+                        <select
+                          id="hero-service-select"
+                          value={serviceId}
+                          onChange={(e) => {
+                            setServiceId(e.target.value);
+                            setSigningMode(e.target.value === 'marriage' ? 'special' : 'standard');
+                          }}
+                          className="input-vellum w-full px-3.5 py-2.5 text-sm font-semibold min-h-[44px]"
+                        >
+                          {services.map((srv) => (
+                            <option key={srv.id} value={srv.id}>
+                              {srv.name} — ${srv.fee} ({srv.feeLabel})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
 
-                    <div>
-                      <label
-                        htmlFor="hero-venue-select"
-                        className="block text-xs font-extrabold uppercase tracking-wide text-text-secondary mb-1"
+                      {/* Quantity & Venue Type */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label
+                            htmlFor="hero-act-qty"
+                            className="block text-xs font-extrabold uppercase tracking-wide text-text-secondary mb-1"
+                          >
+                            Number of Acts
+                          </label>
+                          <input
+                            id="hero-act-qty"
+                            type="number"
+                            min={1}
+                            max={25}
+                            value={quantity}
+                            onChange={(e) =>
+                              setQuantity(Math.max(1, parseInt(e.target.value, 10) || 1))
+                            }
+                            className="input-vellum w-full px-3.5 py-2.5 text-sm font-mono font-bold tabular-nums min-h-[44px]"
+                          />
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="hero-venue-select"
+                            className="block text-xs font-extrabold uppercase tracking-wide text-text-secondary mb-1"
+                          >
+                            Signing Location
+                          </label>
+                          <select
+                            id="hero-venue-select"
+                            value={locationType}
+                            onChange={(e) => setLocationType(e.target.value)}
+                            className="input-vellum w-full px-3 py-2.5 text-sm font-semibold min-h-[44px]"
+                          >
+                            {travelOptions.map((loc) => (
+                              <option key={loc.id} value={loc.id}>
+                                {loc.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      {/* City / ZIP Hint */}
+                      <div>
+                        <label
+                          htmlFor="hero-location-hint"
+                          className="block text-xs font-extrabold uppercase tracking-wide text-text-secondary mb-1"
+                        >
+                          Central Florida City{' '}
+                          <span className="font-normal text-text-secondary">(Optional)</span>
+                        </label>
+                        <input
+                          id="hero-location-hint"
+                          type="text"
+                          value={cityHint}
+                          onChange={(e) => setCityHint(e.target.value)}
+                          placeholder="e.g., Orlando, Kissimmee, Eagle Lake, Winter Park"
+                          className="input-vellum w-full px-3.5 py-2.5 text-sm min-h-[44px]"
+                        />
+                      </div>
+
+                      <button
+                        type="submit"
+                        className="w-full inline-flex items-center justify-center gap-2 btn-enamel-red uppercase text-xs sm:text-sm py-3.5 px-5 rounded-xl min-h-[46px]"
                       >
-                        Signing Location
-                      </label>
-                      <select
-                        id="hero-venue-select"
-                        value={locationType}
-                        onChange={(e) => setLocationType(e.target.value)}
-                        className="input-vellum w-full px-3 py-2.5 text-sm font-semibold min-h-[44px]"
-                      >
-                        {travelOptions.map((loc) => (
-                          <option key={loc.id} value={loc.id}>
-                            {loc.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
+                        <span>Continue to {navigation.bookNowLabel}</span>
+                        <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                      </button>
 
-                  {/* City / ZIP Hint */}
-                  <div>
-                    <label
-                      htmlFor="hero-location-hint"
-                      className="block text-xs font-extrabold uppercase tracking-wide text-text-secondary mb-1"
-                    >
-                      Central Florida City{' '}
-                      <span className="font-normal text-text-secondary">(Optional)</span>
-                    </label>
-                    <input
-                      id="hero-location-hint"
-                      type="text"
-                      value={cityHint}
-                      onChange={(e) => setCityHint(e.target.value)}
-                      placeholder="e.g., Orlando, Kissimmee, Eagle Lake, Winter Park"
-                      className="input-vellum w-full px-3.5 py-2.5 text-sm min-h-[44px]"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="w-full inline-flex items-center justify-center gap-2 btn-enamel-red uppercase text-xs sm:text-sm py-3.5 px-5 rounded-xl min-h-[46px]"
-                  >
-                    <span>Continue to {navigation.bookNowLabel}</span>
-                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                  </button>
-
-                  <p className="text-[11px] text-text-secondary text-center leading-snug">
-                    Florida Chapter 117 statutory rates. Negotiable travel fees from Eagle Lake, FL
-                    confirmed via text prior to finalized booking.
-                  </p>
+                      <p className="text-[11px] text-text-secondary text-center leading-snug">
+                        Florida Chapter 117 statutory rates. Mileage-based travel quotes from Eagle Lake, FL
+                        confirmed via email and website push notifications.
+                      </p>
+                    </>
+                  )}
                 </form>
               </div>
             </div>
@@ -379,7 +438,7 @@ export function HomeTab({
             </h2>
             <p className="text-sm text-text-secondary mt-1.5 max-w-2xl">
               NotarEez Signing Services charges standard Florida statutory rates for notarization,
-              paired with transparent, negotiable mobile travel convenience fees.
+              paired with transparent, mileage-based mobile travel convenience fees.
             </p>
           </div>
           <button
@@ -504,6 +563,122 @@ export function HomeTab({
               </button>
             </div>
           </article>
+        </div>
+      </section>
+
+      {/* ==================== 2B. LOAN SIGNING & REAL ESTATE CLOSINGS (NNA CERTIFIED) ==================== */}
+      <section id="loan-signings" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-14 sm:pb-16 scroll-mt-20">
+        <div className="card-chrome-enamel-featured rounded-2xl overflow-hidden">
+          <div className="navy-enamel-bar px-6 sm:px-8 py-4 border-b-2 border-primary flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Award className="w-5 h-5 text-primary-light shrink-0" aria-hidden="true" />
+              <span className="font-condensed text-xs sm:text-sm font-bold uppercase tracking-[0.16em] text-primary-light">
+                NNA Certified &amp; Background Screened Notary Signing Agent
+              </span>
+            </div>
+            <span className="badge-navy-chrome px-3 py-1 rounded-full text-[11px]">
+              Title · Escrow · Lenders · Realtors
+            </span>
+          </div>
+
+          <div className="p-6 sm:p-8 lg:p-10 grid lg:grid-cols-12 gap-8 items-center">
+            <div className="lg:col-span-7 space-y-4">
+              <h2 className="font-slab text-2xl sm:text-3xl font-black heading-embossed-navy leading-tight">
+                Loan Signing &amp; Real Estate Closings
+              </h2>
+              <p className="text-sm sm:text-base text-text-secondary leading-relaxed">
+                As an <strong className="text-text-primary">NNA Certified &amp; Background Screened Notary Signing Agent</strong>,
+                Georgina delivers accurate, error-free, and punctual real estate closings across Central Florida—complete with
+                dual-tray e-doc printing, prompt scan-backs, and same-day FedEx/UPS courier drops.
+              </p>
+
+              <div className="grid sm:grid-cols-2 gap-3 pt-1">
+                {[
+                  {
+                    title: 'Buyer & Seller Closings',
+                    desc: 'Complete purchase & seller closing packages handled smoothly at home, title office, or lender desk.',
+                  },
+                  {
+                    title: 'Mortgage Refinances',
+                    desc: 'Precision execution on rate-term and cash-out refinance packages with prompt scan-back turnaround.',
+                  },
+                  {
+                    title: 'HELOCs (Home Equity Lines)',
+                    desc: 'Clear borrower guidance through Home Equity Line of Credit closing packets and disclosures.',
+                  },
+                  {
+                    title: 'Reverse Mortgages & Loan Mods',
+                    desc: 'Patient, respectful signings for HECM reverse mortgages and lender loan modification agreements.',
+                  },
+                ].map((item) => (
+                  <div
+                    key={item.title}
+                    className="p-3.5 rounded-xl bg-surface-muted/85 border border-border-theme space-y-1"
+                  >
+                    <div className="flex items-center gap-2 font-slab text-sm font-bold text-text-primary">
+                      <CheckCircle2 className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
+                      <span>{item.title}</span>
+                    </div>
+                    <p className="text-xs text-text-secondary leading-relaxed">{item.desc}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-warning-surface border border-warning-border flex items-start gap-2.5 text-xs text-warning-ink">
+                <Info className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <p className="leading-relaxed font-medium">
+                  As a Notary Signing Agent, I guide signers through loan documents but do not provide legal advice or explain loan terms.
+                </p>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5">
+              <div className="card-navy-enamel rounded-2xl p-6 sm:p-7 text-on-secondary space-y-4 border border-primary/50">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-xl bg-primary/20 border border-primary/50 flex items-center justify-center shrink-0">
+                    <FileSpreadsheet className="w-5 h-5 text-primary-light" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <p className="font-condensed text-[11px] uppercase tracking-[0.16em] text-primary-light font-bold">
+                      Dedicated Closing Desk
+                    </p>
+                    <h3 className="font-slab text-lg font-bold text-on-secondary">
+                      Custom Closing Package Quote
+                    </h3>
+                  </div>
+                </div>
+
+                <p className="text-xs text-chrome-light leading-relaxed">
+                  Loan signing packages are priced separately from standard $10/act general notary bookings based on package size,
+                  e-doc printing, scan-backs, and courier drop requirements.
+                </p>
+
+                <ul className="space-y-1.5 text-xs text-on-secondary">
+                  <li className="flex items-center gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-primary-light shrink-0" aria-hidden="true" />
+                    <span>Dual-Tray Laser E-Doc Printing Available</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-primary-light shrink-0" aria-hidden="true" />
+                    <span>High-Speed Document Scan-Backs Included on Request</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-primary-light shrink-0" aria-hidden="true" />
+                    <span>Same-Day FedEx / UPS Courier Drops</span>
+                  </li>
+                </ul>
+
+                <button
+                  type="button"
+                  onClick={onOpenLoanSigningModal}
+                  className="w-full btn-enamel-red py-3.5 px-5 rounded-xl text-xs sm:text-sm font-bold uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Briefcase className="w-4 h-4" aria-hidden="true" />
+                  <span>Request a Loan Signing Quote</span>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -637,11 +812,12 @@ export function HomeTab({
                 Same-Day &amp; After-Hours
               </p>
               <h3 className="font-slab text-xl font-bold text-text-primary">
-                Direct Text Follow-Up &amp; Custom Quotes
+                Email &amp; Push Follow-Up &amp; Custom Quotes
               </h3>
               <p className="text-sm text-text-secondary leading-relaxed">
-                Need an evening, weekend, or urgent signing? Submit your preferred slot and Georgina
-                follows up directly via text to confirm timing and negotiable travel fees.
+                Need an evening, weekend, or urgent signing? Submit an inquiry with your client
+                login and Georgina follows up directly via email and website push notifications to
+                confirm timing and your exact travel quote.
               </p>
             </div>
             <div className="flex items-center gap-4">

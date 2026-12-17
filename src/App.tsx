@@ -1,14 +1,23 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  type AcceptedPaymentsConfig,
   type Booking,
   type CanonicalBookingStatus,
+  type ClientUserProfile,
   type ContactInquiry,
   type DateSlotBlocks,
   type EmailDeliveryLogEntry,
+  type PaymentMethodId,
+  type PayoutMethodId,
+  type PayoutRequest,
   type PendingQuoteUpdate,
+  type ReferralProfile,
+  type ReferralRecord,
   type StatusHistoryEntry,
   type WeeklySchedule,
+  DEFAULT_PAYMENT_CONFIG,
   DEFAULT_WEEKLY_SCHEDULE,
+  PAYMENT_METHOD_LABELS,
   STATUS_META,
   isSlotLockedStatus,
   normalizeBookingStatus,
@@ -41,15 +50,30 @@ import ContactSection from './components/ContactSection';
 import OwnerPortal, { type QuoteModalSubmission } from './components/OwnerPortal';
 import OwnerLoginScreen from './components/OwnerLoginScreen';
 import { IntroVideoOverlay } from './components/IntroVideoOverlay';
+import LoanSigningQuoteModal from './components/LoanSigningQuoteModal';
 import {
   dispatchBookingEmail,
   dispatchInquiryEmail,
   type DispatchEmailResponse,
 } from './services/emailDispatchService';
+import {
+  ensureClientUserProfile,
+  signOutClient,
+} from './services/clientAuthService';
+import {
+  adjustClientCreditBalance,
+  cancelReferralOnBookingCancel,
+  fulfillReferralRewardOnCompletion,
+  markPayoutRequestPaid,
+  recordBookingReferralAndCredit,
+  submitPayoutRequest,
+} from './services/referralService';
+import { sendWebsitePushNotification } from './utils/pushNotifications';
 import { CheckCircle2, Info, X } from 'lucide-react';
 
-// Import Firestore instance and methods
-import { db } from './lib/firebase';
+// Import Firebase Auth & Firestore instance and methods
+import { auth, db } from './lib/firebase';
+import { onAuthStateChanged } from 'firebase/auth';
 import {
   addDoc,
   collection,
@@ -65,6 +89,30 @@ const SAVED_PROFILES_KEY = 'notareez_saved_signing_profiles';
 const REVIEWS_CACHE_KEY = 'notareez_reviews';
 const NOTIFS_CACHE_KEY = 'notareez_customer_notifications';
 const DATE_BLOCKS_CACHE_KEY = 'notareez_date_slot_blocks';
+const PAYMENTS_CONFIG_CACHE_KEY = 'notareez_payment_methods';
+const REFERRAL_PROFILES_CACHE_KEY = 'notareez_referral_profiles';
+const REFERRALS_CACHE_KEY = 'notareez_referrals';
+const PAYOUT_REQUESTS_CACHE_KEY = 'notareez_payout_requests';
+
+function mergePaymentConfig(
+  raw?: Partial<AcceptedPaymentsConfig> | null
+): AcceptedPaymentsConfig {
+  const methods = raw?.methods;
+  return {
+    requirePaymentToFinalizeQuote:
+      raw?.requirePaymentToFinalizeQuote ??
+      DEFAULT_PAYMENT_CONFIG.requirePaymentToFinalizeQuote,
+    recipientDisplayName:
+      raw?.recipientDisplayName || DEFAULT_PAYMENT_CONFIG.recipientDisplayName,
+    methods: {
+      cashapp: { ...DEFAULT_PAYMENT_CONFIG.methods.cashapp, ...methods?.cashapp },
+      zelle: { ...DEFAULT_PAYMENT_CONFIG.methods.zelle, ...methods?.zelle },
+      venmo: { ...DEFAULT_PAYMENT_CONFIG.methods.venmo, ...methods?.venmo },
+      paypal: { ...DEFAULT_PAYMENT_CONFIG.methods.paypal, ...methods?.paypal },
+      chime: { ...DEFAULT_PAYMENT_CONFIG.methods.chime, ...methods?.chime },
+    },
+  };
+}
 
 const isOwnerHash = () => {
   if (typeof window === 'undefined') return false;
@@ -132,6 +180,15 @@ export default function App() {
     }
   });
 
+  const [paymentsConfig, setPaymentsConfig] = useState<AcceptedPaymentsConfig>(() => {
+    try {
+      const stored = localStorage.getItem(PAYMENTS_CONFIG_CACHE_KEY);
+      return stored ? mergePaymentConfig(JSON.parse(stored)) : DEFAULT_PAYMENT_CONFIG;
+    } catch {
+      return DEFAULT_PAYMENT_CONFIG;
+    }
+  });
+
   const [reviews, setReviews] = useState<ClientReview[]>(() => {
     try {
       const stored = localStorage.getItem(REVIEWS_CACHE_KEY);
@@ -195,10 +252,61 @@ export default function App() {
     return localStorage.getItem('notareez_owner_password') || '2406Talon';
   });
 
-  // Track previous booking snapshots to detect live owner status/fee/chat updates for this client
+  // Authenticated client profile (created via inquiry/booking password setup or sign-in)
+  const [currentClientUser, setCurrentClientUser] = useState<ClientUserProfile | null>(null);
+  const [isLoanSigningModalOpen, setIsLoanSigningModalOpen] = useState(false);
+
+  const [referralProfiles, setReferralProfiles] = useState<ReferralProfile[]>(() => {
+    try {
+      const stored = localStorage.getItem(REFERRAL_PROFILES_CACHE_KEY);
+      return stored ? JSON.parse(stored) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [referrals, setReferrals] = useState<ReferralRecord[]>(() => {
+    try {
+      const stored = localStorage.getItem(REFERRALS_CACHE_KEY);
+      return stored ? JSON.parse(stored) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [payoutRequests, setPayoutRequests] = useState<PayoutRequest[]>(() => {
+    try {
+      const stored = localStorage.getItem(PAYOUT_REQUESTS_CACHE_KEY);
+      return stored ? JSON.parse(stored) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const activeReferralProfile = useMemo(() => {
+    if (!currentClientUser) return null;
+    return referralProfiles.find((p) => p.uid === currentClientUser.uid) || null;
+  }, [currentClientUser, referralProfiles]);
+
+  const effectiveClientUser = useMemo<ClientUserProfile | null>(() => {
+    if (!currentClientUser) return null;
+    if (!activeReferralProfile) return currentClientUser;
+    return {
+      ...currentClientUser,
+      referralCode: activeReferralProfile.referralCode || currentClientUser.referralCode,
+      travelCreditBalance: activeReferralProfile.travelCreditBalance,
+    };
+  }, [currentClientUser, activeReferralProfile]);
+
+  // Track previous booking & inquiry snapshots to trigger live banners + website push notifications
   const prevBookingsMapRef = useRef<Map<string, Booking>>(new Map());
+  const prevInquiriesMapRef = useRef<Map<string, ContactInquiry>>(new Map());
   const recentBookingIdsRef = useRef<string[]>(recentBookingIds);
   recentBookingIdsRef.current = recentBookingIds;
+  const currentClientUserRef = useRef<ClientUserProfile | null>(currentClientUser);
+  currentClientUserRef.current = currentClientUser;
+  const isOwnerModeRef = useRef<boolean>(isOwnerMode);
+  isOwnerModeRef.current = isOwnerMode;
 
   const pushToast = useCallback(
     (message: string, tone: ToastMessage['tone'] = 'success') => {
@@ -254,6 +362,23 @@ export default function App() {
     },
     []
   );
+
+  // Subscribe to Firebase Authentication client session state
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (!firebaseUser) {
+        setCurrentClientUser(null);
+        return;
+      }
+      try {
+        const profile = await ensureClientUserProfile(firebaseUser);
+        setCurrentClientUser(profile);
+      } catch (err) {
+        console.warn('Could not load client profile on auth change:', err);
+      }
+    });
+    return () => unsub();
+  }, []);
 
   // Apply dynamic white-label gold-obsidian CSS variables and document metadata
   useEffect(() => {
@@ -347,10 +472,15 @@ export default function App() {
             new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
         );
 
-        // Detect live status, quote, or owner message updates on this user's recent bookings
-        if (prevBookingsMapRef.current.size > 0 && recentBookingIdsRef.current.length > 0) {
+        // Detect live status, quote, or owner message updates on this client's bookings
+        if (prevBookingsMapRef.current.size > 0) {
+          const authUser = currentClientUserRef.current;
+          const authEmail = authUser?.email?.toLowerCase().trim();
           for (const b of list) {
-            if (!recentBookingIdsRef.current.includes(b.id)) continue;
+            const belongsToClient =
+              recentBookingIdsRef.current.includes(b.id) ||
+              (authUser && (b.userId === authUser.uid || (authEmail && b.clientEmail.toLowerCase() === authEmail)));
+            if (!belongsToClient) continue;
             const prev = prevBookingsMapRef.current.get(b.id);
             if (!prev) continue;
 
@@ -371,18 +501,38 @@ export default function App() {
                 message: sub,
                 type: 'status',
               });
+              sendWebsitePushNotification({
+                title: `NotarEez · ${title}`,
+                body: sub,
+                tag: `booking-${b.id}-${nextNorm}`,
+                onClick: () => {
+                  setHighlightBookingId(b.id);
+                  setAccountSubTab('appointments');
+                  setActiveTab('appointments');
+                },
+              });
             } else if (
               (b.unreadByClientCount || 0) > (prev.unreadByClientCount || 0) &&
               b.lastMessageSender === 'owner'
             ) {
               const title = `New Message from Georgina (#${b.id})`;
-              const sub = b.lastMessagePreview || 'Open My Appointments to read and reply.';
+              const sub = b.lastMessagePreview || 'Open My Account to read and reply.';
               setLiveBanner({ bookingId: b.id, title, sub });
               addNotification({
                 bookingId: b.id,
                 title,
                 message: sub,
                 type: 'status',
+              });
+              sendWebsitePushNotification({
+                title,
+                body: sub,
+                tag: `chat-${b.id}`,
+                onClick: () => {
+                  setHighlightBookingId(b.id);
+                  setAccountSubTab('appointments');
+                  setActiveTab('appointments');
+                },
               });
             } else if (prev.estimatedTotal !== b.estimatedTotal) {
               const title = `Updated Travel & Total Quote for ${b.id}`;
@@ -393,6 +543,39 @@ export default function App() {
                 title,
                 message: sub,
                 type: 'status',
+              });
+              sendWebsitePushNotification({
+                title,
+                body: sub,
+                tag: `quote-${b.id}`,
+                onClick: () => {
+                  setHighlightBookingId(b.id);
+                  setAccountSubTab('appointments');
+                  setActiveTab('appointments');
+                },
+              });
+            }
+          }
+        }
+
+        // Notify owner in browser via website push when a new booking or client message arrives
+        if (prevBookingsMapRef.current.size > 0 && isOwnerModeRef.current) {
+          for (const b of list) {
+            const prev = prevBookingsMapRef.current.get(b.id);
+            if (!prev) {
+              sendWebsitePushNotification({
+                title: `New Booking Request #${b.id}`,
+                body: `${b.clientName} · ${b.date} at ${b.timeSlot} ($${b.estimatedTotal.toFixed(2)})`,
+                tag: `owner-new-${b.id}`,
+              });
+            } else if (
+              (b.unreadByOwnerCount || 0) > (prev.unreadByOwnerCount || 0) &&
+              b.lastMessageSender === 'client'
+            ) {
+              sendWebsitePushNotification({
+                title: `Client Message from ${b.clientName}`,
+                body: b.lastMessagePreview || 'Open Messages in Owner Portal',
+                tag: `owner-chat-${b.id}`,
               });
             }
           }
@@ -418,7 +601,7 @@ export default function App() {
     return () => unsubscribe();
   }, [addNotification]);
 
-  // 2. Subscribe to Inquiries real-time
+  // 2. Subscribe to Inquiries real-time (with website push alerts on new replies)
   useEffect(() => {
     const unsubscribe = onSnapshot(
       collection(db, 'inquiries'),
@@ -431,6 +614,62 @@ export default function App() {
           (a, b) =>
             new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
         );
+
+        if (prevInquiriesMapRef.current.size > 0) {
+          const authUser = currentClientUserRef.current;
+          const authEmail = authUser?.email?.toLowerCase().trim();
+          for (const inq of list) {
+            const prev = prevInquiriesMapRef.current.get(inq.id);
+            if (!prev && isOwnerModeRef.current) {
+              sendWebsitePushNotification({
+                title: `New Inquiry from ${inq.name}`,
+                body: inq.message.slice(0, 110),
+                tag: `owner-inq-${inq.id}`,
+              });
+            } else if (
+              prev &&
+              authUser &&
+              (inq.userId === authUser.uid || (authEmail && inq.email.toLowerCase() === authEmail)) &&
+              (inq.unreadByClientCount || 0) > (prev.unreadByClientCount || 0) &&
+              inq.lastMessageSender === 'owner'
+            ) {
+              const title = `Georgina Replied to Inquiry #${inq.id}`;
+              const sub = inq.lastMessagePreview || 'Sign in to My Account to reply.';
+              setLiveBanner({ bookingId: inq.id, title, sub });
+              addNotification({
+                bookingId: inq.id,
+                title,
+                message: sub,
+                type: 'inquiry',
+              });
+              sendWebsitePushNotification({
+                title,
+                body: sub,
+                tag: `inq-chat-${inq.id}`,
+                onClick: () => {
+                  setAccountSubTab('appointments');
+                  setActiveTab('appointments');
+                },
+              });
+            } else if (
+              prev &&
+              isOwnerModeRef.current &&
+              (inq.unreadByOwnerCount || 0) > (prev.unreadByOwnerCount || 0) &&
+              inq.lastMessageSender === 'client'
+            ) {
+              sendWebsitePushNotification({
+                title: `Inquiry Reply from ${inq.name}`,
+                body: inq.lastMessagePreview || 'Open Pending Inquiries to reply',
+                tag: `owner-inq-chat-${inq.id}`,
+              });
+            }
+          }
+        }
+
+        const nextInqMap = new Map<string, ContactInquiry>();
+        for (const i of list) nextInqMap.set(i.id, i);
+        prevInquiriesMapRef.current = nextInqMap;
+
         setInquiries(list);
         localStorage.setItem('notareez_inquiries', JSON.stringify(list));
       },
@@ -439,7 +678,7 @@ export default function App() {
       }
     );
     return () => unsubscribe();
-  }, []);
+  }, [addNotification]);
 
   // 3. Subscribe to Work Schedule real-time
   useEffect(() => {
@@ -485,6 +724,36 @@ export default function App() {
       },
       (error) => {
         console.warn('Error syncing date slot blocks from Firestore:', error);
+      }
+    );
+    return () => unsubscribe();
+  }, []);
+
+  // 3c. Subscribe to Accepted Payment Methods real-time
+  useEffect(() => {
+    const docRef = doc(db, 'settings', 'payment_methods');
+    const unsubscribe = onSnapshot(
+      docRef,
+      (docSnap) => {
+        if (docSnap.exists()) {
+          const merged = mergePaymentConfig(
+            docSnap.data() as Partial<AcceptedPaymentsConfig>
+          );
+          setPaymentsConfig(merged);
+          try {
+            localStorage.setItem(PAYMENTS_CONFIG_CACHE_KEY, JSON.stringify(merged));
+          } catch {
+            // Ignore storage errors
+          }
+        } else {
+          setDoc(docRef, stripUndefined(DEFAULT_PAYMENT_CONFIG)).catch((err) =>
+            console.error('Error setting default payment methods:', err)
+          );
+          setPaymentsConfig(DEFAULT_PAYMENT_CONFIG);
+        }
+      },
+      (error) => {
+        console.warn('Error syncing payment methods from Firestore:', error);
       }
     );
     return () => unsubscribe();
@@ -551,6 +820,72 @@ export default function App() {
       }
     );
     return () => unsubscribe();
+  }, []);
+
+  // 6. Subscribe to Referral Profiles, Referrals & Payout Requests real-time
+  useEffect(() => {
+    const unsubProfiles = onSnapshot(
+      collection(db, 'referralProfiles'),
+      (snapshot) => {
+        const list: ReferralProfile[] = [];
+        snapshot.forEach((docSnap) => {
+          list.push(docSnap.data() as ReferralProfile);
+        });
+        setReferralProfiles(list);
+        try {
+          localStorage.setItem(REFERRAL_PROFILES_CACHE_KEY, JSON.stringify(list));
+        } catch {
+          // Ignore storage errors
+        }
+      },
+      (err) => console.warn('Could not sync referralProfiles:', err)
+    );
+
+    const unsubReferrals = onSnapshot(
+      collection(db, 'referrals'),
+      (snapshot) => {
+        const list: ReferralRecord[] = [];
+        snapshot.forEach((docSnap) => {
+          list.push({ id: docSnap.id, ...docSnap.data() } as ReferralRecord);
+        });
+        list.sort(
+          (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+        );
+        setReferrals(list);
+        try {
+          localStorage.setItem(REFERRALS_CACHE_KEY, JSON.stringify(list));
+        } catch {
+          // Ignore storage errors
+        }
+      },
+      (err) => console.warn('Could not sync referrals:', err)
+    );
+
+    const unsubPayouts = onSnapshot(
+      collection(db, 'payoutRequests'),
+      (snapshot) => {
+        const list: PayoutRequest[] = [];
+        snapshot.forEach((docSnap) => {
+          list.push({ id: docSnap.id, ...docSnap.data() } as PayoutRequest);
+        });
+        list.sort(
+          (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+        );
+        setPayoutRequests(list);
+        try {
+          localStorage.setItem(PAYOUT_REQUESTS_CACHE_KEY, JSON.stringify(list));
+        } catch {
+          // Ignore storage errors
+        }
+      },
+      (err) => console.warn('Could not sync payoutRequests:', err)
+    );
+
+    return () => {
+      unsubProfiles();
+      unsubReferrals();
+      unsubPayouts();
+    };
   }, []);
 
   // Helper to append email delivery log entries to a booking in state + Firestore
@@ -644,6 +979,23 @@ export default function App() {
     }
   };
 
+  const handleSavePaymentsConfig = async (updated: AcceptedPaymentsConfig) => {
+    const cleaned = mergePaymentConfig(updated);
+    setPaymentsConfig(cleaned);
+    try {
+      localStorage.setItem(PAYMENTS_CONFIG_CACHE_KEY, JSON.stringify(cleaned));
+    } catch {
+      // Ignore storage errors
+    }
+    try {
+      await setDoc(doc(db, 'settings', 'payment_methods'), stripUndefined(cleaned));
+      pushToast('Accepted payment methods saved & synced', 'success');
+    } catch (error) {
+      console.error('Error saving payment methods to Firestore:', error);
+      pushToast('Saved locally; could not sync payment settings to cloud.', 'info');
+    }
+  };
+
   // Client creates a new booking
   const handleBookingCreated = async (newBooking: Booking) => {
     const updated = [newBooking, ...bookings];
@@ -670,7 +1022,7 @@ export default function App() {
     setLiveBanner({
       bookingId: newBooking.id,
       title: `Booking Request ${newBooking.id} Sent`,
-      sub: `${newBooking.date} at ${newBooking.timeSlot} · Track live status in My Appointments`,
+      sub: `${newBooking.date} at ${newBooking.timeSlot} · Track live status in My Account`,
     });
     pushToast(`Booking request ${newBooking.id} submitted!`, 'success');
 
@@ -679,6 +1031,9 @@ export default function App() {
     } catch (error) {
       console.error('Error creating booking in Firestore:', error);
     }
+
+    // Record pending referral & deduct any applied client travel credit
+    void recordBookingReferralAndCredit(newBooking);
 
     // Dispatch Resend booking_created emails (client confirmation + Georgina dispatch alert)
     const emailResp = await dispatchBookingEmail({
@@ -791,6 +1146,32 @@ export default function App() {
         } else {
           pushToast(`Appointment #${booking.id} cancelled and slot released.`, 'info');
         }
+      }
+
+      // Referral Program fulfillment / cancellation sync
+      if (
+        nextStatus === 'completed' &&
+        !booking.referralRewardFulfilled &&
+        booking.referralCodeUsed
+      ) {
+        const credited = await fulfillReferralRewardOnCompletion(updatedBooking);
+        if (credited) {
+          setBookings((prev) => {
+            const next = prev.map((b) =>
+              b.id === updatedBooking.id ? { ...b, referralRewardFulfilled: true } : b
+            );
+            localStorage.setItem('notareez_bookings', JSON.stringify(next));
+            return next;
+          });
+          pushToast(
+            `+$10.00 Travel Credit rewarded to referrer ${
+              updatedBooking.referrerName || updatedBooking.referralCodeUsed
+            }!`,
+            'success'
+          );
+        }
+      } else if (nextStatus === 'cancelled') {
+        void cancelReferralOnBookingCancel(updatedBooking);
       }
     },
     [appendEmailLogToBooking, notifyEmailResult, pushToast]
@@ -910,6 +1291,7 @@ export default function App() {
 
     const newBooking: Booking = {
       id: newId,
+      userId: inquiry.userId,
       clientName: inquiry.name,
       clientEmail: inquiry.email,
       clientPhone: inquiry.phone || 'Not provided',
@@ -1046,6 +1428,105 @@ export default function App() {
     []
   );
 
+  // Real-time 2-Way Inquiry Chat handlers (Owner or Authenticated Client)
+  const handleSendInquiryMessage = async (
+    inquiryId: string,
+    text: string,
+    senderRole: 'owner' | 'client',
+    senderName: string
+  ) => {
+    const nowIso = new Date().toISOString();
+    const preview = text.trim().slice(0, 120);
+
+    await addDoc(collection(db, 'inquiries', inquiryId, 'messages'), {
+      bookingId: inquiryId,
+      senderRole,
+      senderName,
+      text: text.trim(),
+      createdAt: nowIso,
+    });
+
+    const targetInq = inquiries.find((i) => i.id === inquiryId);
+    const metaUpdate: Partial<ContactInquiry> = {
+      lastMessageAt: nowIso,
+      lastMessagePreview: preview,
+      lastMessageSender: senderRole,
+      unreadByOwnerCount:
+        senderRole === 'client' ? (targetInq?.unreadByOwnerCount || 0) + 1 : 0,
+      unreadByClientCount:
+        senderRole === 'owner' ? (targetInq?.unreadByClientCount || 0) + 1 : 0,
+    };
+
+    setInquiries((prev) => {
+      const next = prev.map((i) => (i.id === inquiryId ? { ...i, ...metaUpdate } : i));
+      localStorage.setItem('notareez_inquiries', JSON.stringify(next));
+      return next;
+    });
+
+    try {
+      await updateDoc(doc(db, 'inquiries', inquiryId), stripUndefined(metaUpdate));
+    } catch (error) {
+      console.error('Error updating inquiry chat metadata in Firestore:', error);
+    }
+
+    if (targetInq) {
+      const syntheticBooking: Booking = {
+        id: targetInq.id,
+        userId: targetInq.userId,
+        clientName: targetInq.name,
+        clientEmail: targetInq.email,
+        clientPhone: targetInq.phone || 'Not provided',
+        serviceId: 'acknowledgment',
+        quantity: 1,
+        locationType: 'home',
+        customAddress: 'See Inquiry Notes',
+        distanceBracketId: 'under_10',
+        date: nowIso.slice(0, 10),
+        timeSlot: 'Inquiry Thread',
+        estimatedNotaryFee: 0,
+        estimatedTravelFee: 0,
+        estimatedTotal: 0,
+        status: 'pending_review',
+        createdAt: targetInq.createdAt,
+      };
+      const emailResp = await dispatchBookingEmail({
+        event: 'chat_message',
+        booking: syntheticBooking,
+        chat: { senderRole, senderName, text: text.trim() },
+      });
+      if (senderRole === 'owner' && emailResp.results[0]?.status !== 'skipped_cooldown') {
+        notifyEmailResult(emailResp, 'Inquiry Reply Sent');
+      }
+    }
+  };
+
+  const handleMarkInquiryChatRead = useCallback(
+    async (inquiryId: string, viewerRole: 'owner' | 'client') => {
+      const patch =
+        viewerRole === 'owner'
+          ? { unreadByOwnerCount: 0 }
+          : { unreadByClientCount: 0 };
+
+      setInquiries((prev) => {
+        const next = prev.map((i) => (i.id === inquiryId ? { ...i, ...patch } : i));
+        localStorage.setItem('notareez_inquiries', JSON.stringify(next));
+        return next;
+      });
+      try {
+        await updateDoc(doc(db, 'inquiries', inquiryId), patch);
+      } catch (err) {
+        console.warn('Could not reset unread inquiry chat counter:', err);
+      }
+    },
+    []
+  );
+
+  const handleClientSignOut = async () => {
+    await signOutClient();
+    setCurrentClientUser(null);
+    pushToast('Signed out of client portal', 'info');
+  };
+
   // Client approves a quote from AppointmentsTab -> locks slot & emails confirmation
   const handleClientApproveQuote = async (booking: Booking) => {
     const pq = booking.pendingQuote;
@@ -1148,6 +1629,218 @@ export default function App() {
     notifyEmailResult(emailResp, 'Florida Itemized Receipt');
   };
 
+  // Client submits Cash App / Zelle / Venmo / PayPal / Chime payment notice to finalize quote
+  const handleClientSubmitPaymentProof = async (
+    booking: Booking,
+    method: Exclude<PaymentMethodId, 'in_person'>,
+    reference?: string
+  ) => {
+    const nowIso = new Date().toISOString();
+    const methodLabel = PAYMENT_METHOD_LABELS[method];
+    const normStatus = normalizeBookingStatus(booking.status);
+    const pq = booking.pendingQuote;
+
+    const historyEntry: StatusHistoryEntry = {
+      status: normStatus,
+      label:
+        normStatus === 'quote_sent'
+          ? 'Quote Accepted — Payment Verification Pending'
+          : 'Payment Submitted — Verification Pending',
+      timestamp: nowIso,
+      actor: 'client',
+      note: `Client submitted $${(pq?.total ?? booking.estimatedTotal).toFixed(2)} via ${methodLabel}${
+        reference ? ` (Ref: ${reference})` : ''
+      }`,
+    };
+
+    const updatedPendingQuote = pq
+      ? { ...pq, status: 'approved' as const, respondedAt: nowIso }
+      : booking.pendingQuote;
+
+    const updatedBooking: Booking = {
+      ...booking,
+      paymentStatus: 'submitted_verification',
+      paymentMethod: method,
+      paymentReference: reference || undefined,
+      paymentSubmittedAt: nowIso,
+      pendingQuote: updatedPendingQuote,
+      statusHistory: [...(booking.statusHistory || []), historyEntry],
+    };
+
+    setBookings((prev) => {
+      const next = prev.map((b) => (b.id === booking.id ? updatedBooking : b));
+      localStorage.setItem('notareez_bookings', JSON.stringify(next));
+      return next;
+    });
+
+    try {
+      await updateDoc(
+        doc(db, 'bookings', booking.id),
+        stripUndefined({
+          paymentStatus: updatedBooking.paymentStatus,
+          paymentMethod: updatedBooking.paymentMethod,
+          paymentReference: updatedBooking.paymentReference ?? null,
+          paymentSubmittedAt: updatedBooking.paymentSubmittedAt,
+          pendingQuote: updatedBooking.pendingQuote ?? null,
+          statusHistory: updatedBooking.statusHistory,
+        })
+      );
+    } catch (error) {
+      console.error('Error recording client payment notice in Firestore:', error);
+    }
+
+    const emailResp = await dispatchBookingEmail({
+      event: 'payment_submitted',
+      booking: updatedBooking,
+    });
+    await appendEmailLogToBooking(booking.id, updatedBooking.emailLog, emailResp.results);
+    pushToast(
+      `Payment notice (${methodLabel}) sent to Georgina for quick verification!`,
+      'success'
+    );
+  };
+
+  // Owner verifies client payment -> marks Paid, locks slot & emails confirmation
+  const handleVerifyPaymentAndLock = async (booking: Booking, note?: string) => {
+    const nowIso = new Date().toISOString();
+    const pq = booking.pendingQuote;
+    const methodLabel = booking.paymentMethod
+      ? PAYMENT_METHOD_LABELS[booking.paymentMethod]
+      : 'Online Payment';
+
+    const mergedBooking: Booking = pq
+      ? {
+          ...booking,
+          serviceId: pq.serviceId,
+          quantity: pq.quantity,
+          estimatedNotaryFee: pq.notaryFee,
+          estimatedTravelFee: pq.travelFee,
+          estimatedTotal: pq.total,
+          date: pq.date,
+          timeSlot: pq.timeSlot,
+          pendingQuote: { ...pq, status: 'approved', respondedAt: nowIso },
+        }
+      : booking;
+
+    const historyEntry: StatusHistoryEntry = {
+      status: 'accepted',
+      label: STATUS_META.accepted.label,
+      timestamp: nowIso,
+      actor: 'owner',
+      note:
+        note ||
+        `Payment verified ($${mergedBooking.estimatedTotal.toFixed(2)} via ${methodLabel}) & hourly slot locked`,
+    };
+
+    const updatedBooking: Booking = {
+      ...mergedBooking,
+      status: 'accepted',
+      slotLocked: true,
+      paymentStatus: 'paid',
+      paidAt: nowIso,
+      paidAmount: mergedBooking.estimatedTotal,
+      statusHistory: [...(booking.statusHistory || []), historyEntry],
+    };
+
+    setBookings((prev) => {
+      const next = prev.map((b) => (b.id === booking.id ? updatedBooking : b));
+      localStorage.setItem('notareez_bookings', JSON.stringify(next));
+      return next;
+    });
+
+    try {
+      await updateDoc(
+        doc(db, 'bookings', booking.id),
+        stripUndefined({
+          serviceId: updatedBooking.serviceId,
+          quantity: updatedBooking.quantity,
+          estimatedNotaryFee: updatedBooking.estimatedNotaryFee,
+          estimatedTravelFee: updatedBooking.estimatedTravelFee,
+          estimatedTotal: updatedBooking.estimatedTotal,
+          date: updatedBooking.date,
+          timeSlot: updatedBooking.timeSlot,
+          status: updatedBooking.status,
+          slotLocked: updatedBooking.slotLocked,
+          pendingQuote: updatedBooking.pendingQuote ?? null,
+          paymentStatus: updatedBooking.paymentStatus,
+          paidAt: updatedBooking.paidAt,
+          paidAmount: updatedBooking.paidAmount,
+          statusHistory: updatedBooking.statusHistory,
+        })
+      );
+    } catch (error) {
+      console.error('Error verifying payment & locking slot in Firestore:', error);
+    }
+
+    const emailResp = await dispatchBookingEmail({
+      event: 'payment_confirmed',
+      booking: updatedBooking,
+    });
+    await appendEmailLogToBooking(booking.id, updatedBooking.emailLog, emailResp.results);
+    notifyEmailResult(emailResp, `Payment Verified & Slot Locked (#${booking.id})`);
+  };
+
+  // Owner quick-marks an active booking as Paid (e.g., Zelle/Cash App/In Person)
+  const handleMarkBookingPaid = async (
+    booking: Booking,
+    method: PaymentMethodId,
+    reference?: string
+  ) => {
+    const nowIso = new Date().toISOString();
+    const normStatus = normalizeBookingStatus(booking.status);
+    const methodLabel = PAYMENT_METHOD_LABELS[method];
+    const nextReference = reference ?? booking.paymentReference;
+
+    const historyEntry: StatusHistoryEntry = {
+      status: normStatus,
+      label: `Marked Paid (${methodLabel})`,
+      timestamp: nowIso,
+      actor: 'owner',
+      note: `Marked Paid $${booking.estimatedTotal.toFixed(2)} via ${methodLabel}${
+        nextReference ? ` (Ref: ${nextReference})` : ''
+      }`,
+    };
+
+    const updatedBooking: Booking = {
+      ...booking,
+      paymentStatus: 'paid',
+      paymentMethod: method,
+      paymentReference: nextReference,
+      paidAt: nowIso,
+      paidAmount: booking.estimatedTotal,
+      statusHistory: [...(booking.statusHistory || []), historyEntry],
+    };
+
+    setBookings((prev) => {
+      const next = prev.map((b) => (b.id === booking.id ? updatedBooking : b));
+      localStorage.setItem('notareez_bookings', JSON.stringify(next));
+      return next;
+    });
+
+    try {
+      await updateDoc(
+        doc(db, 'bookings', booking.id),
+        stripUndefined({
+          paymentStatus: updatedBooking.paymentStatus,
+          paymentMethod: updatedBooking.paymentMethod,
+          paymentReference: updatedBooking.paymentReference ?? null,
+          paidAt: updatedBooking.paidAt,
+          paidAmount: updatedBooking.paidAmount,
+          statusHistory: updatedBooking.statusHistory,
+        })
+      );
+    } catch (error) {
+      console.error('Error marking booking paid in Firestore:', error);
+    }
+
+    const emailResp = await dispatchBookingEmail({
+      event: 'payment_confirmed',
+      booking: updatedBooking,
+    });
+    await appendEmailLogToBooking(booking.id, updatedBooking.emailLog, emailResp.results);
+    notifyEmailResult(emailResp, `Marked Paid via ${methodLabel}`);
+  };
+
   const handleDeleteBooking = async (bookingId: string) => {
     const updated = bookings.filter((b) => b.id !== bookingId);
     setBookings(updated);
@@ -1222,6 +1915,36 @@ export default function App() {
     pushToast('Saved signing profile removed', 'info');
   };
 
+  // Referral & Payout Handlers
+  const handleSubmitPayoutRequest = async (params: {
+    profile: ReferralProfile;
+    amount: number;
+    method: PayoutMethodId;
+    destination: string;
+  }) => {
+    await submitPayoutRequest(params);
+    pushToast(
+      `Payout request for $${params.amount.toFixed(2)} submitted! Georgina will confirm shortly.`,
+      'success'
+    );
+  };
+
+  const handleMarkPayoutPaid = async (payout: PayoutRequest, ownerNote?: string) => {
+    await markPayoutRequestPaid(payout, ownerNote);
+    pushToast(
+      `Payout #${payout.id} ($${payout.amount.toFixed(2)}) marked as Paid & balance updated.`,
+      'success'
+    );
+  };
+
+  const handleAdjustReferralCredit = async (profile: ReferralProfile, deltaAmount: number) => {
+    const nextBal = await adjustClientCreditBalance(profile, deltaAmount);
+    pushToast(
+      `Updated ${profile.name}'s Travel Credit balance to $${nextBal.toFixed(2)}.`,
+      'success'
+    );
+  };
+
   // Navigation helpers
   const handleNavigate = useCallback(
     (tab: CustomerTabKey, options?: NavigateOptions) => {
@@ -1233,7 +1956,9 @@ export default function App() {
         const targetId =
           options.section === 'why-choose-us'
             ? 'home-why-choose-us'
-            : 'home-current-specials';
+            : options.section === 'loan-signings'
+              ? 'loan-signings'
+              : 'home-current-specials';
         window.setTimeout(() => {
           const el = document.getElementById(targetId);
           if (el) {
@@ -1344,6 +2069,10 @@ export default function App() {
             inquiries={inquiries}
             schedule={schedule}
             dateSlotBlocks={dateSlotBlocks}
+            paymentsConfig={paymentsConfig}
+            onSavePaymentsConfig={handleSavePaymentsConfig}
+            onVerifyPaymentAndLock={handleVerifyPaymentAndLock}
+            onMarkBookingPaid={handleMarkBookingPaid}
             onTransitionStatus={(booking, nextStatus, opts) =>
               transitionBookingStatus(booking, nextStatus, 'owner', opts)
             }
@@ -1351,6 +2080,8 @@ export default function App() {
             onConvertInquiryToBooking={handleConvertInquiryToBooking}
             onSendChatMessage={handleSendChatMessage}
             onMarkChatRead={handleMarkChatRead}
+            onSendInquiryMessage={handleSendInquiryMessage}
+            onMarkInquiryChatRead={handleMarkInquiryChatRead}
             onResendReceiptEmail={handleResendReceiptEmail}
             onDeleteBooking={handleDeleteBooking}
             onDeleteInquiry={handleDeleteInquiry}
@@ -1360,6 +2091,11 @@ export default function App() {
             currentUsername={ownerUsername}
             currentPassword={ownerPassword}
             onCredentialsChange={handleCredentialsChange}
+            referralProfiles={referralProfiles}
+            referrals={referrals}
+            payoutRequests={payoutRequests}
+            onMarkPayoutPaid={handleMarkPayoutPaid}
+            onAdjustReferralCredit={handleAdjustReferralCredit}
             isSynced={isSynced}
             syncError={syncError}
           />
@@ -1376,8 +2112,14 @@ export default function App() {
     );
   }
 
+  const authEmailLower = effectiveClientUser?.email?.toLowerCase().trim();
   const activeClientBookingsCount = bookings.filter((b) => {
-    if (!recentBookingIds.includes(b.id)) return false;
+    const belongs =
+      recentBookingIds.includes(b.id) ||
+      (effectiveClientUser &&
+        (b.userId === effectiveClientUser.uid ||
+          (authEmailLower && b.clientEmail.toLowerCase() === authEmailLower)));
+    if (!belongs) return false;
     const norm = normalizeBookingStatus(b.status);
     return norm !== 'completed' && norm !== 'cancelled';
   }).length;
@@ -1391,6 +2133,7 @@ export default function App() {
       <Header
         activeTab={activeTab}
         onNavigate={handleNavigate}
+        onOpenLoanSigningModal={() => setIsLoanSigningModalOpen(true)}
         notifications={notifications}
         activeBookingsCount={activeClientBookingsCount}
         onMarkAllRead={handleMarkAllNotifsRead}
@@ -1419,6 +2162,7 @@ export default function App() {
             onQuickBookService={(serviceId) =>
               handleStartBookingWithPrefill({ serviceId })
             }
+            onOpenLoanSigningModal={() => setIsLoanSigningModalOpen(true)}
             onNavigate={handleNavigate}
           />
         )}
@@ -1439,6 +2183,9 @@ export default function App() {
             dateSlotBlocks={dateSlotBlocks}
             initialPrefill={bookingPrefill}
             onClearPrefill={handleClearPrefill}
+            currentUser={effectiveClientUser}
+            onAuthSuccess={setCurrentClientUser}
+            onOpenLoanSigningModal={() => setIsLoanSigningModalOpen(true)}
           />
         )}
 
@@ -1446,23 +2193,35 @@ export default function App() {
           <AppointmentsTab
             activeSubTab={accountSubTab}
             onSelectSubTab={setAccountSubTab}
+            currentUser={effectiveClientUser}
+            onAuthSuccess={setCurrentClientUser}
+            onClientSignOut={handleClientSignOut}
             bookings={bookings}
+            inquiries={inquiries}
             recentBookingIds={recentBookingIds}
             savedProfiles={savedProfiles}
+            paymentsConfig={paymentsConfig}
+            referralProfile={activeReferralProfile}
+            referrals={referrals}
+            payoutRequests={payoutRequests}
+            onSubmitPayoutRequest={handleSubmitPayoutRequest}
             onSaveProfile={handleSaveProfile}
             onDeleteProfile={handleDeleteProfile}
             onBookWithProfile={handleStartBookingWithPrefill}
             onBookNow={() => handleNavigate('book-now')}
             highlightBookingId={highlightBookingId}
+            onSubmitPaymentProof={handleClientSubmitPaymentProof}
             onApproveQuote={handleClientApproveQuote}
             onDeclineQuote={handleClientDeclineQuote}
             onCancelBooking={(booking) =>
               transitionBookingStatus(booking, 'cancelled', 'client', {
-                cancelReason: 'Cancelled by client from My Appointments portal',
+                cancelReason: 'Cancelled by client from My Account portal',
               })
             }
             onSendChatMessage={handleSendChatMessage}
             onMarkChatRead={handleMarkChatRead}
+            onSendInquiryMessage={handleSendInquiryMessage}
+            onMarkInquiryChatRead={handleMarkInquiryChatRead}
           />
         )}
 
@@ -1488,12 +2247,36 @@ export default function App() {
         )}
 
         {activeTab === 'contact' && (
-          <ContactSection onInquiryCreated={handleInquiryCreated} />
+          <ContactSection
+            onInquiryCreated={handleInquiryCreated}
+            currentUser={effectiveClientUser}
+            onAuthSuccess={setCurrentClientUser}
+            onSignOut={handleClientSignOut}
+            onOpenClientPortal={() => {
+              setAccountSubTab('appointments');
+              setActiveTab('appointments');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
         )}
       </main>
 
       {/* Master 3D Gold & Obsidian Footer */}
       <Footer onNavigate={handleNavigate} />
+
+      {/* Dedicated NNA Loan Signing Quote Request Modal */}
+      <LoanSigningQuoteModal
+        isOpen={isLoanSigningModalOpen}
+        onClose={() => setIsLoanSigningModalOpen(false)}
+        onInquiryCreated={handleInquiryCreated}
+        currentUser={effectiveClientUser}
+        onGoToAppointments={() => {
+          setIsLoanSigningModalOpen(false);
+          setAccountSubTab('appointments');
+          setActiveTab('appointments');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+      />
 
       {toastOverlay}
     </div>

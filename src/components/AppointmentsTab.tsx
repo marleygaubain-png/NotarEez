@@ -2,30 +2,53 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
+  Award,
+  Bell,
   BookmarkCheck,
   Building,
   Calendar,
   CalendarCheck,
   Car,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
+  DollarSign,
+  ExternalLink,
   FileText,
+  Gift,
   Home,
   Info,
   Landmark,
   Lock,
+  LogOut,
+  Mail,
   MapPin,
   MessageSquare,
   Phone,
   Plus,
   Search,
+  Send,
+  Share2,
   Sparkles,
   Trash2,
+  UserCheck,
+  Wallet,
   XCircle,
 } from 'lucide-react';
 import {
+  AcceptedPaymentsConfig,
   CanonicalBookingStatus,
+  ClientUserProfile,
+  ContactInquiry,
   NOTARY_SERVICES,
+  PAYOUT_METHOD_LABELS,
+  PAYMENT_METHOD_LABELS,
+  PaymentMethodId,
+  PayoutMethodId,
+  PayoutRequest,
+  ReferralProfile,
+  ReferralRecord,
   STATUS_META,
   TRAVEL_BRACKETS,
   TRAVEL_OPTIONS,
@@ -39,18 +62,51 @@ import {
 } from '../config/siteConfig';
 import type { AccountSubTabIntent } from './Header';
 import { BookingChatPanel } from './BookingChatPanel';
+import { InquiryChatPanel } from './InquiryChatPanel';
+import { ClientAuthGate } from './ClientAuthGate';
+import {
+  buildPaymentLaunchUrl,
+  getEnabledPaymentMethods,
+} from '../utils/paymentLinks';
+import {
+  getWebsitePushOptIn,
+  getWebsitePushPermission,
+  isWebsitePushSupported,
+  requestWebsitePushPermission,
+  setWebsitePushOptIn,
+} from '../utils/pushNotifications';
+import { roundCurrency } from '../services/referralService';
 
 interface AppointmentsTabProps {
   activeSubTab: AccountSubTabIntent;
   onSelectSubTab: (sub: AccountSubTabIntent) => void;
+  currentUser: ClientUserProfile | null;
+  onAuthSuccess: (profile: ClientUserProfile) => void;
+  onClientSignOut: () => Promise<void>;
   bookings: Booking[];
+  inquiries: ContactInquiry[];
   recentBookingIds: string[];
   savedProfiles: SavedSigningProfile[];
+  paymentsConfig: AcceptedPaymentsConfig;
+  referralProfile?: ReferralProfile | null;
+  referrals?: ReferralRecord[];
+  payoutRequests?: PayoutRequest[];
+  onSubmitPayoutRequest?: (params: {
+    profile: ReferralProfile;
+    amount: number;
+    method: PayoutMethodId;
+    destination: string;
+  }) => Promise<void>;
   onSaveProfile: (profile: SavedSigningProfile) => void;
   onDeleteProfile: (id: string) => void;
   onBookWithProfile: (prefill: BookingPrefill) => void;
   onBookNow: () => void;
   highlightBookingId?: string | null;
+  onSubmitPaymentProof: (
+    booking: Booking,
+    method: Exclude<PaymentMethodId, 'in_person'>,
+    reference?: string
+  ) => Promise<void>;
   onApproveQuote: (booking: Booking) => Promise<void>;
   onDeclineQuote: (booking: Booking) => Promise<void>;
   onCancelBooking: (booking: Booking) => Promise<void>;
@@ -61,6 +117,13 @@ interface AppointmentsTabProps {
     senderName: string
   ) => Promise<void>;
   onMarkChatRead: (bookingId: string, viewerRole: 'owner' | 'client') => void;
+  onSendInquiryMessage: (
+    inquiryId: string,
+    text: string,
+    senderRole: 'owner' | 'client',
+    senderName: string
+  ) => Promise<void>;
+  onMarkInquiryChatRead: (inquiryId: string, viewerRole: 'owner' | 'client') => void;
 }
 
 const PROGRESS_STEPS: Array<{ key: CanonicalBookingStatus; label: string }> = [
@@ -135,27 +198,89 @@ function getClientStatusBadge(status: CanonicalBookingStatus): {
 export function AppointmentsTab({
   activeSubTab,
   onSelectSubTab,
+  currentUser,
+  onAuthSuccess,
+  onClientSignOut,
   bookings,
+  inquiries,
   recentBookingIds,
   savedProfiles,
+  paymentsConfig,
+  referralProfile = null,
+  referrals = [],
+  payoutRequests = [],
+  onSubmitPayoutRequest,
   onSaveProfile,
   onDeleteProfile,
   onBookWithProfile,
   onBookNow,
   highlightBookingId,
+  onSubmitPaymentProof,
   onApproveQuote,
   onDeclineQuote,
   onCancelBooking,
   onSendChatMessage,
   onMarkChatRead,
+  onSendInquiryMessage,
+  onMarkInquiryChatRead,
 }: AppointmentsTabProps) {
   const [lookupQuery, setLookupQuery] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
 
-  // Per-booking interactive state (chat toggle, inline cancel confirmation, busy)
+  // Per-booking & inquiry interactive state
   const [openChatIds, setOpenChatIds] = useState<Record<string, boolean>>({});
+  const [openInquiryChatIds, setOpenInquiryChatIds] = useState<Record<string, boolean>>({});
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
+  const [selectedPayMethodByBooking, setSelectedPayMethodByBooking] = useState<
+    Record<string, Exclude<PaymentMethodId, 'in_person'>>
+  >({});
+  const [payRefByBooking, setPayRefByBooking] = useState<Record<string, string>>({});
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [expandedPayCardIds, setExpandedPayCardIds] = useState<Record<string, boolean>>({});
+  const [pushPerm, setPushPerm] = useState<NotificationPermission | 'unsupported'>(() =>
+    getWebsitePushPermission()
+  );
+  const [pushOptIn, setPushOptIn] = useState<boolean>(() => getWebsitePushOptIn());
+
+  // Refer & Earn payout form state
+  const [payoutMethod, setPayoutMethod] = useState<PayoutMethodId>('zelle');
+  const [payoutDestination, setPayoutDestination] = useState('');
+  const [payoutBusy, setPayoutBusy] = useState(false);
+  const [payoutNotice, setPayoutNotice] = useState<string | null>(null);
+
+  const handleToggleWebsitePush = async () => {
+    if (!isWebsitePushSupported()) return;
+    if (pushPerm === 'default') {
+      const res = await requestWebsitePushPermission();
+      setPushPerm(res);
+      setPushOptIn(res === 'granted');
+      return;
+    }
+    if (pushPerm === 'granted') {
+      const next = !pushOptIn;
+      setWebsitePushOptIn(next);
+      setPushOptIn(next);
+    }
+  };
+
+  const enabledPayMethods = useMemo(
+    () => getEnabledPaymentMethods(paymentsConfig),
+    [paymentsConfig]
+  );
+
+  const handleCopyText = async (key: string, text: string) => {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, 2200);
+    } catch {
+      // Fallback ignored cleanly
+    }
+  };
 
   // Saved Signing Details form
   const [label, setLabel] = useState('');
@@ -170,25 +295,67 @@ export function AppointmentsTab({
   const [contactPhone, setContactPhone] = useState('');
   const [notes, setNotes] = useState('');
 
-  // Match live Firestore bookings for this browser's recent IDs, deep-link highlight ID, OR lookup query
+  // Match live Firestore bookings for signed-in account, recent IDs, deep-link ID, OR lookup query
   const visibleBookings = useMemo(() => {
     const q = lookupQuery.trim().toLowerCase();
     if (q) {
       return bookings.filter((b) => {
         const idMatch = b.id.toLowerCase().includes(q);
         const emailMatch = b.clientEmail.toLowerCase().includes(q);
-        const phoneDigits = b.clientPhone.replace(/\D/g, '');
-        const queryDigits = q.replace(/\D/g, '');
-        const phoneMatch =
-          queryDigits.length >= 4 && phoneDigits.includes(queryDigits);
         const nameMatch = b.clientName.toLowerCase().includes(q);
-        return idMatch || emailMatch || phoneMatch || nameMatch;
+        return idMatch || emailMatch || nameMatch;
       });
     }
+    const authEmail = currentUser?.email?.toLowerCase().trim();
     return bookings.filter(
-      (b) => recentBookingIds.includes(b.id) || (highlightBookingId && b.id === highlightBookingId)
+      (b) =>
+        (currentUser && (b.userId === currentUser.uid || (authEmail && b.clientEmail.toLowerCase() === authEmail))) ||
+        recentBookingIds.includes(b.id) ||
+        (highlightBookingId && b.id === highlightBookingId)
     );
-  }, [bookings, recentBookingIds, lookupQuery, highlightBookingId]);
+  }, [bookings, currentUser, recentBookingIds, lookupQuery, highlightBookingId]);
+
+  // Match inquiries belonging to the signed-in client account
+  const visibleInquiries = useMemo(() => {
+    if (!currentUser) return [];
+    const authEmail = currentUser.email.toLowerCase().trim();
+    return inquiries.filter(
+      (inq) =>
+        inq.userId === currentUser.uid ||
+        inq.email.toLowerCase().trim() === authEmail
+    );
+  }, [inquiries, currentUser]);
+
+  // Referral stats for signed-in client
+  const effectiveReferralCode =
+    referralProfile?.referralCode || currentUser?.referralCode || '';
+  const liveTravelCreditBalance = roundCurrency(
+    referralProfile?.travelCreditBalance ?? currentUser?.travelCreditBalance ?? 0
+  );
+  const myReferrals = useMemo(() => {
+    if (!currentUser) return [];
+    return referrals
+      .filter((r) => r.referrerUid === currentUser.uid)
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  }, [referrals, currentUser]);
+  const myPayoutRequests = useMemo(() => {
+    if (!currentUser) return [];
+    return payoutRequests
+      .filter((p) => p.uid === currentUser.uid)
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  }, [payoutRequests, currentUser]);
+  const pendingPayoutTotal = useMemo(
+    () =>
+      roundCurrency(
+        myPayoutRequests
+          .filter((p) => p.status === 'pending')
+          .reduce((sum, p) => sum + p.amount, 0)
+      ),
+    [myPayoutRequests]
+  );
+  const redeemablePayoutBalance = roundCurrency(
+    Math.max(0, liveTravelCreditBalance - pendingPayoutTotal)
+  );
 
   const handleAddProfile = (e: React.FormEvent) => {
     e.preventDefault();
@@ -237,7 +404,7 @@ export function AppointmentsTab({
 
   return (
     <section
-      aria-label="My Appointments and Saved Signing Details"
+      aria-label="My Account"
       className="tab-panel-active bg-background text-text-primary"
     >
       {/* Obsidian Header Band */}
@@ -248,11 +415,11 @@ export function AppointmentsTab({
               Client Signing Portal
             </p>
             <h2 className="font-slab heading-gold-foil text-3xl sm:text-4xl font-bold mt-1.5">
-              My Appointments &amp; Saved Signing Details
+              My Account
             </h2>
             <p className="text-chrome-light text-sm mt-2 max-w-2xl leading-relaxed">
-              Track live dispatch updates as Georgina heads your way, approve updated travel quotes
-              in one tap, message Georgina directly, or save addresses for 1-click rebooking.
+              Manage your appointments, referral rewards, saved signing profiles, and direct
+              messages with Georgina in one place.
             </p>
           </div>
 
@@ -268,9 +435,79 @@ export function AppointmentsTab({
       </div>
       <div className="chrome-divider" />
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12 space-y-6">
+        {/* Client Account & Website Push Bar */}
+        <div className="card-navy-enamel rounded-2xl p-5 text-on-secondary flex flex-col md:flex-row md:items-center justify-between gap-4 border border-primary/40">
+          {currentUser ? (
+            <div className="flex items-center gap-3">
+              <span className="w-10 h-10 rounded-xl bg-primary/20 border border-primary/50 text-primary-light flex items-center justify-center shrink-0">
+                <UserCheck className="w-5 h-5" />
+              </span>
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-primary-light">
+                  Signed In for Direct Communication
+                </p>
+                <p className="text-sm font-semibold text-white">
+                  {currentUser.name}{' '}
+                  <span className="text-xs text-chrome-light font-normal">
+                    ({currentUser.email})
+                  </span>
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center gap-3">
+              <span className="w-10 h-10 rounded-xl bg-primary/20 border border-primary/50 text-primary-light flex items-center justify-center shrink-0">
+                <Lock className="w-5 h-5" />
+              </span>
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-primary-light">
+                  Client Login Required for Live Messaging
+                </p>
+                <p className="text-xs text-chrome-light">
+                  Sign in with the email &amp; password you set on the inquiry form to message
+                  Georgina and view your inquiry threads. All updates arrive via email &amp; website push alerts.
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {isWebsitePushSupported() && pushPerm !== 'denied' && (
+              <button
+                type="button"
+                onClick={handleToggleWebsitePush}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer ${
+                  pushPerm === 'granted' && pushOptIn
+                    ? 'bg-success-surface text-success border-success-border'
+                    : 'bg-[#1A2131] text-primary-light border-primary/45 hover:border-primary'
+                }`}
+              >
+                <Bell className="w-3.5 h-3.5" />
+                <span>
+                  {pushPerm === 'granted'
+                    ? pushOptIn
+                      ? 'Website Push: ON'
+                      : 'Website Push: Paused'
+                    : 'Enable Website Push Alerts'}
+                </span>
+              </button>
+            )}
+            {currentUser && (
+              <button
+                type="button"
+                onClick={onClientSignOut}
+                className="px-3.5 py-2 rounded-xl text-xs font-bold bg-[#1A2131] hover:bg-[#232D42] text-chrome-light border border-primary/35 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Sign Out</span>
+              </button>
+            )}
+          </div>
+        </div>
+
         {/* Sub-tab Switcher */}
-        <div className="flex flex-wrap items-center gap-3 mb-8">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={() => onSelectSubTab('appointments')}
@@ -281,10 +518,10 @@ export function AppointmentsTab({
             }`}
           >
             <Calendar className="w-4 h-4" aria-hidden="true" />
-            <span>My Appointments</span>
-            {visibleBookings.length > 0 && (
+            <span>My Appointments &amp; Inquiries</span>
+            {visibleBookings.length + visibleInquiries.length > 0 && (
               <span className="ml-1 px-2 py-0.5 rounded-full text-[11px] font-mono bg-primary text-on-primary font-extrabold">
-                {visibleBookings.length}
+                {visibleBookings.length + visibleInquiries.length}
               </span>
             )}
           </button>
@@ -306,11 +543,37 @@ export function AppointmentsTab({
               </span>
             )}
           </button>
+
+          <button
+            type="button"
+            onClick={() => onSelectSubTab('referrals')}
+            className={`px-5 py-3 rounded-xl text-xs sm:text-sm font-bold uppercase tracking-wider inline-flex items-center gap-2 transition-all cursor-pointer ${
+              activeSubTab === 'referrals'
+                ? 'btn-enamel-navy text-primary-light'
+                : 'card-chrome-enamel text-text-primary hover:border-primary'
+            }`}
+          >
+            <Gift className="w-4 h-4" aria-hidden="true" />
+            <span>Refer &amp; Earn</span>
+            {liveTravelCreditBalance > 0 && (
+              <span className="ml-1 px-2 py-0.5 rounded-full text-[11px] font-mono bg-primary text-on-primary font-extrabold">
+                ${liveTravelCreditBalance.toFixed(0)}
+              </span>
+            )}
+          </button>
         </div>
 
-        {/* SUB-TAB 1: MY APPOINTMENTS */}
+        {/* SUB-TAB 1: MY APPOINTMENTS & INQUIRIES */}
         {activeSubTab === 'appointments' && (
           <div className="space-y-6">
+            {!currentUser && (
+              <ClientAuthGate
+                title="Sign In to View Inquiries & Message Georgina"
+                subtitle="Use the email and password you set up in the inquiry or booking form (or create an account now) to unlock 2-way portal messaging and website push notifications."
+                onAuthSuccess={onAuthSuccess}
+              />
+            )}
+
             {/* Lookup Bar */}
             <div className="card-chrome-enamel rounded-2xl p-5 sm:p-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -320,8 +583,8 @@ export function AppointmentsTab({
                   </h3>
                   <p className="text-xs text-text-secondary mt-0.5">
                     Enter your booking reference (e.g.{' '}
-                    <span className="font-mono font-semibold">BK-123456</span>), email address, or
-                    phone number to see live status, approve quotes, or chat with Georgina.
+                    <span className="font-mono font-semibold">BK-123456</span>), name, or email
+                    address to see live status or approve quotes.
                   </p>
                 </div>
                 <div className="relative w-full sm:w-80">
@@ -333,12 +596,123 @@ export function AppointmentsTab({
                     type="text"
                     value={lookupQuery}
                     onChange={(e) => setLookupQuery(e.target.value)}
-                    placeholder="Booking #, email, or phone..."
+                    placeholder="Booking #, name, or email..."
                     className="input-vellum w-full pl-10 pr-4 py-2.5 text-sm min-h-[44px]"
                   />
                 </div>
               </div>
             </div>
+
+            {currentUser && visibleInquiries.length > 0 && (
+              <div className="space-y-4">
+                <h3 className="font-slab text-lg font-bold text-secondary">
+                  Your Active Inquiries ({visibleInquiries.length})
+                </h3>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {visibleInquiries.map((inq) => {
+                    const isInqChatOpen = Boolean(openInquiryChatIds[inq.id]);
+                    const unreadInq = inq.unreadByClientCount || 0;
+                    return (
+                      <article
+                        key={inq.id}
+                        className="card-chrome-enamel rounded-2xl p-5 space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-border/60">
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-mono text-xs font-bold text-primary">
+                                {inq.id}
+                              </span>
+                              {inq.inquiryType === 'loan_signing_quote' && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary text-primary-light border border-primary/45 text-[10px] font-bold uppercase tracking-wider">
+                                  <Award className="w-3 h-3" /> Loan Signing Quote (NNA)
+                                </span>
+                              )}
+                            </div>
+                            <h4 className="font-slab text-base font-bold text-secondary mt-0.5">
+                              {inq.name}
+                            </h4>
+                            <p className="text-[11px] text-text-secondary">
+                              Sent {new Date(inq.createdAt).toLocaleString()}
+                            </p>
+                          </div>
+                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-warning-surface text-warning border border-warning-border">
+                            Pending Review
+                          </span>
+                        </div>
+
+                        {inq.inquiryType === 'loan_signing_quote' && inq.loanSigningDetails ? (
+                          <div className="text-xs bg-surface-muted/80 p-3.5 rounded-xl border border-border/60 space-y-1.5">
+                            <p>
+                              <strong>Company:</strong> {inq.loanSigningDetails.companyName} ·{' '}
+                              <strong>Type:</strong> {inq.loanSigningDetails.signingType}
+                            </p>
+                            <p>
+                              <strong>Location:</strong> {inq.loanSigningDetails.cityZip || 'Central Florida'} ·{' '}
+                              <strong>Target:</strong> {inq.loanSigningDetails.targetDate || 'Flexible'}{' '}
+                              {inq.loanSigningDetails.targetTime}
+                            </p>
+                            <p>
+                              <strong>Requirements:</strong>{' '}
+                              {[
+                                inq.loanSigningDetails.eDocsPrintingNeeded ? 'E-Docs Printing' : null,
+                                inq.loanSigningDetails.scanBacksRequired ? 'Scan-Backs' : null,
+                                inq.loanSigningDetails.courierDrop ? 'FedEx/UPS Drop' : null,
+                              ]
+                                .filter(Boolean)
+                                .join(', ') || 'Standard'}
+                            </p>
+                            {inq.loanSigningDetails.additionalNotes && (
+                              <p className="text-text-secondary">
+                                <strong>Notes:</strong> {inq.loanSigningDetails.additionalNotes}
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="text-xs text-secondary bg-surface-muted/80 p-3 rounded-xl border border-border/60 whitespace-pre-line">
+                            {inq.message}
+                          </p>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenInquiryChatIds((prev) => ({
+                              ...prev,
+                              [inq.id]: !prev[inq.id],
+                            }))
+                          }
+                          className="btn-enamel-navy px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider text-primary-light inline-flex items-center gap-2 cursor-pointer"
+                        >
+                          <MessageSquare className="w-4 h-4" />
+                          <span>
+                            {isInqChatOpen ? 'Hide Inquiry Messages' : 'Message Georgina'}
+                          </span>
+                          {unreadInq > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-[#C62026] text-white text-[10px] font-mono font-bold">
+                              {unreadInq} new
+                            </span>
+                          )}
+                        </button>
+
+                        {isInqChatOpen && (
+                          <InquiryChatPanel
+                            inquiryId={inq.id}
+                            clientName={inq.name}
+                            viewerRole="client"
+                            senderName={currentUser.name || inq.name}
+                            unreadCount={unreadInq}
+                            onSendMessage={onSendInquiryMessage}
+                            onMarkRead={onMarkInquiryChatRead}
+                            compact
+                          />
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {visibleBookings.length === 0 ? (
               <div className="card-chrome-enamel rounded-2xl p-10 text-center space-y-4">
@@ -348,12 +722,12 @@ export function AppointmentsTab({
                 <h3 className="font-slab text-xl font-bold text-secondary">
                   {lookupQuery.trim()
                     ? 'No Matching Appointments Found'
-                    : 'No Recent Appointments on This Device'}
+                    : 'No Appointments Linked Yet'}
                 </h3>
                 <p className="text-sm text-text-secondary max-w-md mx-auto leading-relaxed">
                   {lookupQuery.trim()
-                    ? `We couldn't find a booking matching "${lookupQuery}". Double-check your booking reference or call Georgina directly at ${siteConfig.brand.phoneDisplay}.`
-                    : 'Appointments you book on this device automatically appear here with live dispatch tracking, quote approvals, and 2-way chat. You can also look up any booking above using your email or confirmation #.'}
+                    ? `We couldn't find a booking matching "${lookupQuery}". Double-check your booking reference or email notareezsigning@gmail.com.`
+                    : 'Appointments you book while signed in automatically appear here with live status updates, email & website push alerts, and 2-way messaging.'}
                 </p>
                 <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
                   <button
@@ -408,6 +782,19 @@ export function AppointmentsTab({
                             {booking.slotLocked && (
                               <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-success">
                                 <Lock className="w-3 h-3" /> Hourly Slot Locked
+                              </span>
+                            )}
+                            {booking.paymentStatus === 'paid' && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-950/90 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold uppercase">
+                                <CheckCircle2 className="w-3 h-3" /> Paid
+                                {booking.paymentMethod
+                                  ? ` · ${PAYMENT_METHOD_LABELS[booking.paymentMethod]}`
+                                  : ''}
+                              </span>
+                            )}
+                            {booking.paymentStatus === 'submitted_verification' && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-warning-surface text-warning border border-warning-border text-[10px] font-bold uppercase">
+                                Payment Verifying
                               </span>
                             )}
                           </div>
@@ -505,94 +892,314 @@ export function AppointmentsTab({
                         </div>
                       )}
 
-                      {/* 2. INTERACTIVE APPROVE / DECLINE UPDATED TRAVEL QUOTE CARD */}
-                      {needsQuoteApproval && (
+                      {/* 2. PAY TO FINALIZE QUOTE / PAYMENT VERIFICATION PANEL */}
+                      {(needsQuoteApproval ||
+                        booking.paymentStatus === 'submitted_verification' ||
+                        (status !== 'completed' &&
+                          status !== 'cancelled' &&
+                          booking.paymentStatus !== 'paid' &&
+                          expandedPayCardIds[booking.id])) && (
                         <div className="p-5 rounded-2xl bg-gradient-to-br from-[#1C170D] via-[#121722] to-[#0F131B] border-2 border-[#D4B46A] text-on-secondary space-y-4 shadow-xl">
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div>
-                              <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-[#F2DC9B]">
-                                <Sparkles className="w-3.5 h-3.5" /> Action Required · Updated Quote
-                              </span>
-                              <h4 className="font-slab text-lg font-bold text-white mt-0.5">
-                                Please Approve Your Updated Travel &amp; Notarial Quote
-                              </h4>
+                          {booking.paymentStatus === 'submitted_verification' ? (
+                            <div className="space-y-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-[#F2DC9B]">
+                                  <CheckCircle2 className="w-4 h-4" /> Payment Submission Received
+                                </span>
+                                <span className="font-mono text-lg font-bold text-[#F2DC9B]">
+                                  ${(booking.pendingQuote?.total ?? booking.estimatedTotal).toFixed(2)}
+                                </span>
+                              </div>
+                              <p className="text-xs sm:text-sm text-[#E6E9F0] leading-relaxed">
+                                Thank you! We received your notice for{' '}
+                                <strong className="text-white">
+                                  {booking.paymentMethod
+                                    ? PAYMENT_METHOD_LABELS[booking.paymentMethod]
+                                    : 'Mobile Payment'}
+                                </strong>
+                                {booking.paymentReference
+                                  ? ` (Ref: ${booking.paymentReference})`
+                                  : ''}
+                                . As soon as Georgina verifies the transfer, your{' '}
+                                <strong className="text-[#F2DC9B]">
+                                  {booking.date} at {booking.timeSlot}
+                                </strong>{' '}
+                                slot is officially locked and confirmed.
+                              </p>
                             </div>
-                            <span className="font-mono text-xl font-bold text-[#F2DC9B]">
-                              ${(booking.pendingQuote?.total ?? booking.estimatedTotal).toFixed(2)}
-                            </span>
-                          </div>
+                          ) : (
+                            <>
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div>
+                                  <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-[#F2DC9B]">
+                                    <Wallet className="w-3.5 h-3.5" />{' '}
+                                    {paymentsConfig.requirePaymentToFinalizeQuote
+                                      ? 'Action Required · Pay to Finalize Quote'
+                                      : 'Quote Approval & Online Payment'}
+                                  </span>
+                                  <h4 className="font-slab text-lg font-bold text-white mt-0.5">
+                                    {paymentsConfig.requirePaymentToFinalizeQuote
+                                      ? 'Complete Payment to Finalize Quote & Lock Your Slot'
+                                      : 'Review Quote & Pay Online'}
+                                  </h4>
+                                </div>
+                                <span className="font-mono text-xl font-bold text-[#F2DC9B]">
+                                  ${(booking.pendingQuote?.total ?? booking.estimatedTotal).toFixed(2)}
+                                </span>
+                              </div>
 
-                          {booking.pendingQuote?.note && (
-                            <p className="text-xs sm:text-sm text-[#F3EFE4] bg-[#0B0E14]/80 border-l-3 border-[#D4B46A] px-3.5 py-2.5 rounded-lg">
-                              <strong className="text-[#F2DC9B]">Note from Georgina:</strong>{' '}
-                              {booking.pendingQuote.note}
-                            </p>
+                              {booking.pendingQuote?.note && (
+                                <p className="text-xs sm:text-sm text-[#F3EFE4] bg-[#0B0E14]/80 border-l-3 border-[#D4B46A] px-3.5 py-2.5 rounded-lg">
+                                  <strong className="text-[#F2DC9B]">Note from Georgina:</strong>{' '}
+                                  {booking.pendingQuote.note}
+                                </p>
+                              )}
+
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs bg-[#0B0E14]/70 p-3.5 rounded-xl border border-primary/25">
+                                <div>
+                                  <span className="text-chrome-light text-[10px] uppercase block">
+                                    Statutory Notarial Fee
+                                  </span>
+                                  <span className="font-mono font-bold text-white">
+                                    ${(booking.pendingQuote?.notaryFee ?? booking.estimatedNotaryFee).toFixed(2)}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-chrome-light text-[10px] uppercase block">
+                                    Agreed Mobile Travel Fee
+                                  </span>
+                                  <span className="font-mono font-bold text-white">
+                                    ${(booking.pendingQuote?.travelFee ?? booking.estimatedTravelFee).toFixed(2)}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-chrome-light text-[10px] uppercase block">
+                                    Proposed Date &amp; Slot
+                                  </span>
+                                  <span className="font-mono font-bold text-[#F2DC9B]">
+                                    {booking.pendingQuote?.date || booking.date} ·{' '}
+                                    {booking.pendingQuote?.timeSlot || booking.timeSlot}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Payment Method Picker: Cash App, Zelle, Venmo, PayPal, Chime Pay Anyone */}
+                              {enabledPayMethods.length > 0 && (() => {
+                                const activeMethodId =
+                                  selectedPayMethodByBooking[booking.id] || enabledPayMethods[0].id;
+                                const activeMethod =
+                                  enabledPayMethods.find((m) => m.id === activeMethodId) ||
+                                  enabledPayMethods[0];
+                                const totalDue =
+                                  booking.pendingQuote?.total ?? booking.estimatedTotal;
+                                const launchUrl = buildPaymentLaunchUrl(
+                                  activeMethod.id,
+                                  activeMethod.entry,
+                                  totalDue,
+                                  booking.id
+                                );
+                                const handleCopyId = `${booking.id}-handle`;
+                                const memoCopyId = `${booking.id}-memo`;
+                                const memoValue = `NotarEez #${booking.id}`;
+
+                                return (
+                                  <div className="space-y-3 bg-[#0B0E14]/75 border border-primary/35 rounded-xl p-4">
+                                    <div>
+                                      <span className="text-[10px] font-bold uppercase tracking-wider text-primary-light block mb-2">
+                                        1. Choose Your Payment App
+                                      </span>
+                                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                                        {enabledPayMethods.map(({ id, entry }) => {
+                                          const isSel = activeMethod.id === id;
+                                          return (
+                                            <button
+                                              key={id}
+                                              type="button"
+                                              onClick={() =>
+                                                setSelectedPayMethodByBooking((prev) => ({
+                                                  ...prev,
+                                                  [booking.id]: id,
+                                                }))
+                                              }
+                                              className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition-all cursor-pointer text-center ${
+                                                isSel
+                                                  ? 'bg-primary text-on-primary border-[#F2DC9B] shadow-md'
+                                                  : 'bg-[#151B28] text-chrome-light border-primary/30 hover:border-primary'
+                                              }`}
+                                            >
+                                              {entry.label}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+
+                                    <div className="p-3.5 rounded-xl bg-[#131926] border border-primary/25 space-y-2.5 text-xs">
+                                      <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div>
+                                          <span className="text-[10px] uppercase text-chrome-light block">
+                                            Send ${totalDue.toFixed(2)} via {activeMethod.entry.label} to:
+                                          </span>
+                                          <span className="font-mono font-bold text-sm text-[#F2DC9B]">
+                                            {activeMethod.entry.handle.trim() ||
+                                              siteConfig.brand.phoneDisplay}
+                                          </span>
+                                          <span className="block text-[11px] text-chrome-light/80">
+                                            Recipient: {paymentsConfig.recipientDisplayName}
+                                          </span>
+                                        </div>
+
+                                        <div className="flex flex-wrap items-center gap-2">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleCopyText(
+                                                handleCopyId,
+                                                activeMethod.entry.handle.trim() ||
+                                                  siteConfig.brand.phoneDisplay
+                                              )
+                                            }
+                                            className="px-3 py-1.5 rounded-lg bg-[#1E2538] hover:bg-[#27314A] text-primary-light border border-primary/40 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                          >
+                                            {copiedKey === handleCopyId ? (
+                                              <>
+                                                <Check className="w-3.5 h-3.5" /> Copied
+                                              </>
+                                            ) : (
+                                              <>
+                                                <Copy className="w-3.5 h-3.5" /> Copy Handle
+                                              </>
+                                            )}
+                                          </button>
+
+                                          <button
+                                            type="button"
+                                            onClick={() => handleCopyText(memoCopyId, memoValue)}
+                                            className="px-3 py-1.5 rounded-lg bg-[#1E2538] hover:bg-[#27314A] text-chrome-light border border-primary/30 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                          >
+                                            {copiedKey === memoCopyId ? (
+                                              <>
+                                                <Check className="w-3.5 h-3.5" /> Copied #{booking.id}
+                                              </>
+                                            ) : (
+                                              <>
+                                                <Copy className="w-3.5 h-3.5" /> Copy Memo
+                                              </>
+                                            )}
+                                          </button>
+
+                                          {launchUrl && (
+                                            <a
+                                              href={launchUrl}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              className="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-[11px] font-bold inline-flex items-center gap-1"
+                                            >
+                                              <span>Open {activeMethod.entry.label}</span>
+                                              <ExternalLink className="w-3 h-3" />
+                                            </a>
+                                          )}
+                                        </div>
+                                      </div>
+
+                                      {activeMethod.entry.instructions && (
+                                        <p className="text-[11px] text-chrome-light/90">
+                                          {activeMethod.entry.instructions}
+                                        </p>
+                                      )}
+
+                                      <div className="pt-1">
+                                        <label className="block text-[10px] font-bold uppercase tracking-wider text-chrome-light mb-1">
+                                          2. Your Sender Handle or Confirmation # (Optional)
+                                        </label>
+                                        <input
+                                          type="text"
+                                          value={payRefByBooking[booking.id] || ''}
+                                          onChange={(e) =>
+                                            setPayRefByBooking((prev) => ({
+                                              ...prev,
+                                              [booking.id]: e.target.value,
+                                            }))
+                                          }
+                                          placeholder={`e.g. Your ${activeMethod.entry.label} name / last 4 / confirmation #`}
+                                          maxLength={100}
+                                          className="w-full px-3 py-2 rounded-lg bg-[#0B0E14] text-white placeholder:text-chrome-light/50 text-xs border border-primary/35 focus:outline-none focus:border-primary"
+                                        />
+                                      </div>
+                                    </div>
+
+                                    <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={async () => {
+                                          setBusyBookingId(booking.id);
+                                          try {
+                                            await onSubmitPaymentProof(
+                                              booking,
+                                              activeMethod.id,
+                                              (payRefByBooking[booking.id] || '').trim() || undefined
+                                            );
+                                            setExpandedPayCardIds((prev) => ({
+                                              ...prev,
+                                              [booking.id]: false,
+                                            }));
+                                          } finally {
+                                            setBusyBookingId(null);
+                                          }
+                                        }}
+                                        className="btn-enamel-red flex-1 py-3 px-5 rounded-xl text-xs font-bold uppercase tracking-[0.12em] inline-flex items-center justify-center gap-2 min-h-[46px] cursor-pointer disabled:opacity-60"
+                                      >
+                                        <CheckCircle2 className="w-4 h-4" />
+                                        <span>
+                                          {isBusy
+                                            ? 'Submitting...'
+                                            : `I've Sent $${totalDue.toFixed(2)} via ${activeMethod.entry.label} — Finalize`}
+                                        </span>
+                                      </button>
+
+                                      {needsQuoteApproval && (
+                                        <button
+                                          type="button"
+                                          disabled={isBusy}
+                                          onClick={async () => {
+                                            setBusyBookingId(booking.id);
+                                            try {
+                                              await onDeclineQuote(booking);
+                                            } finally {
+                                              setBusyBookingId(null);
+                                            }
+                                          }}
+                                          className="btn-enamel-navy py-3 px-4 rounded-xl text-xs font-bold uppercase tracking-wider text-chrome-light hover:text-white inline-flex items-center justify-center gap-2 min-h-[46px] cursor-pointer disabled:opacity-60"
+                                        >
+                                          <AlertCircle className="w-4 h-4" />
+                                          <span>Request Adjustment</span>
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })()}
+
+                              {!paymentsConfig.requirePaymentToFinalizeQuote && needsQuoteApproval && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={async () => {
+                                    setBusyBookingId(booking.id);
+                                    try {
+                                      await onApproveQuote(booking);
+                                    } finally {
+                                      setBusyBookingId(null);
+                                    }
+                                  }}
+                                  className="btn-enamel-navy w-full py-2.5 px-4 rounded-xl text-xs font-bold uppercase tracking-wider text-primary-light cursor-pointer"
+                                >
+                                  Or Approve Quote Now &amp; Pay in Person
+                                </button>
+                              )}
+                            </>
                           )}
-
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs bg-[#0B0E14]/70 p-3.5 rounded-xl border border-primary/25">
-                            <div>
-                              <span className="text-chrome-light text-[10px] uppercase block">
-                                Statutory Notarial Fee
-                              </span>
-                              <span className="font-mono font-bold text-white">
-                                ${(booking.pendingQuote?.notaryFee ?? booking.estimatedNotaryFee).toFixed(2)}
-                              </span>
-                            </div>
-                            <div>
-                              <span className="text-chrome-light text-[10px] uppercase block">
-                                Agreed Mobile Travel Fee
-                              </span>
-                              <span className="font-mono font-bold text-white">
-                                ${(booking.pendingQuote?.travelFee ?? booking.estimatedTravelFee).toFixed(2)}
-                              </span>
-                            </div>
-                            <div>
-                              <span className="text-chrome-light text-[10px] uppercase block">
-                                Proposed Date &amp; Slot
-                              </span>
-                              <span className="font-mono font-bold text-[#F2DC9B]">
-                                {booking.pendingQuote?.date || booking.date} ·{' '}
-                                {booking.pendingQuote?.timeSlot || booking.timeSlot}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="flex flex-col sm:flex-row gap-2.5">
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={async () => {
-                                setBusyBookingId(booking.id);
-                                try {
-                                  await onApproveQuote(booking);
-                                } finally {
-                                  setBusyBookingId(null);
-                                }
-                              }}
-                              className="btn-enamel-red flex-1 py-3 px-5 rounded-xl text-xs font-bold uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 min-h-[46px] cursor-pointer disabled:opacity-60"
-                            >
-                              <CheckCircle2 className="w-4 h-4" />
-                              <span>
-                                {isBusy ? 'Confirming...' : 'Approve Quote & Lock My Slot'}
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={async () => {
-                                setBusyBookingId(booking.id);
-                                try {
-                                  await onDeclineQuote(booking);
-                                } finally {
-                                  setBusyBookingId(null);
-                                }
-                              }}
-                              className="btn-enamel-navy py-3 px-5 rounded-xl text-xs font-bold uppercase tracking-wider text-chrome-light hover:text-white inline-flex items-center justify-center gap-2 min-h-[46px] cursor-pointer disabled:opacity-60"
-                            >
-                              <AlertCircle className="w-4 h-4" />
-                              <span>Decline / Request Adjustment</span>
-                            </button>
-                          </div>
                         </div>
                       )}
 
@@ -628,7 +1235,7 @@ export function AppointmentsTab({
                       )}
 
                       {/* Itemized Estimate Strip */}
-                      <div className="card-navy-enamel rounded-xl p-4 text-on-secondary">
+                      <div className="card-navy-enamel rounded-xl p-4 text-on-secondary space-y-2">
                         <div className="grid grid-cols-3 gap-2 text-center">
                           <div>
                             <p className="text-[10px] uppercase tracking-wider text-chrome-light">
@@ -655,28 +1262,70 @@ export function AppointmentsTab({
                             </p>
                           </div>
                         </div>
+
+                        {((booking.referralDiscountAmount ?? 0) > 0 ||
+                          (booking.travelCreditApplied ?? 0) > 0) && (
+                          <div className="pt-2 border-t border-primary/20 text-[11px] text-emerald-300 flex flex-wrap items-center justify-center gap-3">
+                            {(booking.referralDiscountAmount ?? 0) > 0 && (
+                              <span>
+                                Referral Code ({booking.referralCodeUsed}): -$
+                                {(booking.referralDiscountAmount ?? 0).toFixed(2)} Travel Fee
+                              </span>
+                            )}
+                            {(booking.travelCreditApplied ?? 0) > 0 && (
+                              <span>
+                                Travel Credit Applied: -$
+                                {(booking.travelCreditApplied ?? 0).toFixed(2)} Travel Fee
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
 
-                      {/* 3. CHAT & CANCEL ACTION BAR */}
+                      {/* 3. CHAT, PAY ONLINE & CANCEL ACTION BAR */}
                       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setOpenChatIds((prev) => ({
-                              ...prev,
-                              [booking.id]: !prev[booking.id],
-                            }))
-                          }
-                          className="btn-enamel-navy px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider text-primary-light inline-flex items-center gap-2 cursor-pointer min-h-[42px]"
-                        >
-                          <MessageSquare className="w-4 h-4" />
-                          <span>{isChatOpen ? 'Hide Live Chat' : 'Message Georgina'}</span>
-                          {unreadClient > 0 && (
-                            <span className="px-1.5 py-0.5 rounded-full bg-[#C62026] text-white text-[10px] font-mono font-bold">
-                              {unreadClient} new
-                            </span>
-                          )}
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOpenChatIds((prev) => ({
+                                ...prev,
+                                [booking.id]: !prev[booking.id],
+                              }))
+                            }
+                            className="btn-enamel-navy px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider text-primary-light inline-flex items-center gap-2 cursor-pointer min-h-[42px]"
+                          >
+                            <MessageSquare className="w-4 h-4" />
+                            <span>{isChatOpen ? 'Hide Live Chat' : 'Message Georgina'}</span>
+                            {unreadClient > 0 && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-[#C62026] text-white text-[10px] font-mono font-bold">
+                                {unreadClient} new
+                              </span>
+                            )}
+                          </button>
+
+                          {!needsQuoteApproval &&
+                            status !== 'completed' &&
+                            status !== 'cancelled' &&
+                            booking.paymentStatus !== 'paid' &&
+                            booking.paymentStatus !== 'submitted_verification' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedPayCardIds((prev) => ({
+                                    ...prev,
+                                    [booking.id]: !prev[booking.id],
+                                  }))
+                                }
+                                className="btn-enamel-red px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider inline-flex items-center gap-2 cursor-pointer min-h-[42px]"
+                              >
+                                <Wallet className="w-4 h-4" />
+                                <span>
+                                  {expandedPayCardIds[booking.id] ? 'Hide Payment' : 'Pay Online'}
+                                </span>
+                              </button>
+                            )}
+                        </div>
 
                         {canCancel && (
                           <div>
@@ -722,17 +1371,28 @@ export function AppointmentsTab({
                         )}
                       </div>
 
-                      {/* Real-Time 2-Way Chat Thread */}
+                      {/* Real-Time 2-Way Chat Thread (Client Login Required) */}
                       {isChatOpen && (
                         <div className="pt-2">
-                          <BookingChatPanel
-                            booking={booking}
-                            viewerRole="client"
-                            senderName={booking.clientName}
-                            onSendMessage={onSendChatMessage}
-                            onMarkRead={onMarkChatRead}
-                            compact
-                          />
+                          {currentUser ? (
+                            <BookingChatPanel
+                              booking={booking}
+                              viewerRole="client"
+                              senderName={currentUser.name || booking.clientName}
+                              onSendMessage={onSendChatMessage}
+                              onMarkRead={onMarkChatRead}
+                              compact
+                            />
+                          ) : (
+                            <ClientAuthGate
+                              compact
+                              title="Sign In to Message Georgina"
+                              subtitle="For privacy and reliable email/push alerts, please sign in with the email & password you created on your inquiry or booking form."
+                              defaultEmail={booking.clientEmail}
+                              defaultName={booking.clientName}
+                              onAuthSuccess={onAuthSuccess}
+                            />
+                          )}
                         </div>
                       )}
                     </article>
@@ -1070,6 +1730,381 @@ export function AppointmentsTab({
                   );
                 })}
               </div>
+            )}
+          </div>
+        )}
+
+        {/* SUB-TAB 3: REFER & EARN ($10 OFF TRAVEL FEE / $10 TRAVEL CREDIT REWARDS) */}
+        {activeSubTab === 'referrals' && (
+          <div className="space-y-6">
+            {!currentUser ? (
+              <ClientAuthGate
+                title="Sign In to Unlock Your Unique Referral Code"
+                subtitle="Every registered NotarEez client gets a unique referral code to share with friends & colleagues for $10 off travel fees and $10 earned travel credits."
+                onAuthSuccess={onAuthSuccess}
+              />
+            ) : (
+              <>
+                {/* Top Hero Card: Referral Code + Travel Credit Balance */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                  <div className="lg:col-span-7 card-navy-enamel rounded-2xl p-6 sm:p-8 text-on-secondary space-y-5 border border-primary/50">
+                    <div className="flex items-start justify-between gap-4">
+                      <div>
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-primary-light">
+                          <Gift className="w-4 h-4" /> Share &amp; Earn Travel Credits
+                        </span>
+                        <h3 className="font-slab text-2xl sm:text-3xl font-bold text-white mt-1">
+                          Give $10 Off, Get $10 Credit
+                        </h3>
+                        <p className="text-xs sm:text-sm text-chrome-light mt-1.5 leading-relaxed">
+                          Friends get <strong className="text-primary-light">$10.00 off</strong> their
+                          first-time Mobile Travel Fee, and you earn{' '}
+                          <strong className="text-primary-light">$10.00 in Travel Credit</strong> once
+                          their notarization is completed.
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Prominent Unique Code Box */}
+                    <div className="p-4 sm:p-5 rounded-xl bg-[#0B0E14] border-2 border-primary/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <span className="text-[10px] uppercase tracking-[0.2em] text-chrome-light block">
+                          Your Unique Referral Code
+                        </span>
+                        <span className="font-mono text-2xl sm:text-3xl font-black tracking-[0.14em] text-primary-light">
+                          {effectiveReferralCode || 'GENERATING...'}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={!effectiveReferralCode}
+                        onClick={() => handleCopyText('referral-code-copy', effectiveReferralCode)}
+                        className="btn-enamel-red px-5 py-3 rounded-xl text-xs font-bold uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 cursor-pointer shrink-0"
+                      >
+                        {copiedKey === 'referral-code-copy' ? (
+                          <>
+                            <Check className="w-4 h-4" />
+                            <span>Code Copied!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-4 h-4" />
+                            <span>Copy Code</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    {/* Pre-filled 1-Click Share Actions */}
+                    {effectiveReferralCode && (() => {
+                      const siteUrl =
+                        typeof window !== 'undefined' ? window.location.origin : 'https://notareez.com';
+                      const shareMessage = `Need a mobile notary? Use my code ${effectiveReferralCode} when booking with NotarEez Signing Services to get $10 off your travel fee! Book here: ${siteUrl}`;
+                      const smsHref = `sms:?&body=${encodeURIComponent(shareMessage)}`;
+                      const mailHref = `mailto:?subject=${encodeURIComponent(
+                        'Get $10 Off Your Mobile Notary Travel Fee — NotarEez'
+                      )}&body=${encodeURIComponent(shareMessage)}`;
+
+                      return (
+                        <div className="space-y-2.5">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-chrome-light block">
+                            One-Click Share Options
+                          </span>
+                          <div className="flex flex-wrap gap-3">
+                            <a
+                              href={smsHref}
+                              className="btn-enamel-navy px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider text-primary-light inline-flex items-center gap-2 border border-primary/45"
+                            >
+                              <Share2 className="w-4 h-4" />
+                              <span>Share via Text (SMS)</span>
+                            </a>
+                            <a
+                              href={mailHref}
+                              className="btn-enamel-navy px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider text-primary-light inline-flex items-center gap-2 border border-primary/45"
+                            >
+                              <Mail className="w-4 h-4" />
+                              <span>Share via Email</span>
+                            </a>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    <p className="text-[11px] text-chrome-light/80 leading-relaxed pt-1 border-t border-primary/20">
+                      Florida Statute Ch. 117 Compliance: All referral discounts and earned credits apply
+                      strictly toward itemized Mobile Travel / Convenience Fees and never discount
+                      statutory Notarial Act fees.
+                    </p>
+                  </div>
+
+                  {/* Right Column: Live Travel Credit Balance & Payout Progress */}
+                  <div className="lg:col-span-5 card-chrome-enamel-featured rounded-2xl p-6 sm:p-8 flex flex-col justify-between space-y-5">
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold uppercase tracking-wider text-primary">
+                          Available Travel Credit Balance
+                        </span>
+                        <DollarSign className="w-5 h-5 text-primary" />
+                      </div>
+                      <p className="font-mono text-4xl sm:text-5xl font-black text-secondary tabular-nums">
+                        ${liveTravelCreditBalance.toFixed(2)}
+                      </p>
+                      <p className="text-xs text-text-secondary leading-relaxed">
+                        Apply any amount toward future Mobile Travel Fees at booking checkout, or
+                        request a cash/gift card payout once your balance reaches{' '}
+                        <strong className="text-secondary">$30.00</strong>.
+                      </p>
+
+                      {/* Progress to $30 payout unlock */}
+                      <div className="pt-2 space-y-1.5">
+                        <div className="flex justify-between text-[11px] font-bold">
+                          <span className="text-text-secondary uppercase tracking-wider">
+                            Payout Unlock Progress
+                          </span>
+                          <span className="font-mono text-primary">
+                            ${Math.min(30, liveTravelCreditBalance).toFixed(2)} / $30.00
+                          </span>
+                        </div>
+                        <div className="w-full h-2.5 rounded-full bg-surface-muted overflow-hidden border border-border-theme">
+                          <div
+                            className="h-full bg-gradient-to-r from-[#B58B2E] to-[#E6C574] transition-all"
+                            style={{
+                              width: `${Math.min(100, (liveTravelCreditBalance / 30) * 100)}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={onBookNow}
+                      className="btn-enamel-navy w-full py-3 rounded-xl text-xs font-bold uppercase tracking-wider text-primary-light inline-flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <span>Use Credit on a New Booking</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Request Payout Section (Unlocked ONLY when balance >= $30) */}
+                <div className="card-chrome-enamel rounded-2xl p-6 sm:p-8 space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-4">
+                    <div>
+                      <h3 className="font-slab text-xl font-bold text-secondary">
+                        Request Referral Payout ($30.00 Minimum)
+                      </h3>
+                      <p className="text-xs text-text-secondary mt-0.5">
+                        {liveTravelCreditBalance >= 30
+                          ? `You have $${redeemablePayoutBalance.toFixed(2)} ready to withdraw via Digital Gift Card, Zelle, or CashApp.`
+                          : `Earn $${Math.max(0, 30 - liveTravelCreditBalance).toFixed(2)} more in referral credits to unlock cash or digital gift card payouts.`}
+                      </p>
+                    </div>
+                    <span
+                      className={`px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider border ${
+                        liveTravelCreditBalance >= 30
+                          ? 'bg-success-surface text-success border-success-border'
+                          : 'bg-surface-muted text-text-secondary border-border'
+                      }`}
+                    >
+                      {liveTravelCreditBalance >= 30 ? 'Payouts Unlocked' : 'Locked (< $30.00)'}
+                    </span>
+                  </div>
+
+                  {liveTravelCreditBalance >= 30 && referralProfile && onSubmitPayoutRequest && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        setPayoutNotice(null);
+                        if (redeemablePayoutBalance < 30) {
+                          setPayoutNotice(
+                            'Your pending payout request already covers your available $30+ balance.'
+                          );
+                          return;
+                        }
+                        if (!payoutDestination.trim()) {
+                          setPayoutNotice('Please enter your Zelle, CashApp, or Gift Card email/handle.');
+                          return;
+                        }
+                        setPayoutBusy(true);
+                        try {
+                          await onSubmitPayoutRequest({
+                            profile: referralProfile,
+                            amount: redeemablePayoutBalance,
+                            method: payoutMethod,
+                            destination: payoutDestination.trim(),
+                          });
+                          setPayoutDestination('');
+                          setPayoutNotice(
+                            `Payout request for $${redeemablePayoutBalance.toFixed(
+                              2
+                            )} via ${PAYOUT_METHOD_LABELS[payoutMethod]} submitted to Georgina!`
+                          );
+                        } finally {
+                          setPayoutBusy(false);
+                        }
+                      }}
+                      className="grid sm:grid-cols-12 gap-4 items-end"
+                    >
+                      <div className="sm:col-span-4">
+                        <label className="block text-[11px] font-bold uppercase tracking-wider text-secondary mb-1">
+                          Payout Method
+                        </label>
+                        <select
+                          value={payoutMethod}
+                          onChange={(e) => setPayoutMethod(e.target.value as PayoutMethodId)}
+                          className="input-vellum w-full px-3.5 py-2.5 text-sm font-semibold min-h-[44px]"
+                        >
+                          <option value="zelle">Zelle</option>
+                          <option value="cashapp">CashApp</option>
+                          <option value="gift_card">Digital Gift Card</option>
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-5">
+                        <label className="block text-[11px] font-bold uppercase tracking-wider text-secondary mb-1">
+                          {payoutMethod === 'gift_card'
+                            ? 'Delivery Email for Gift Card'
+                            : payoutMethod === 'cashapp'
+                            ? 'Your $Cashtag'
+                            : 'Your Zelle Email or Phone'}
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={payoutDestination}
+                          onChange={(e) => setPayoutDestination(e.target.value)}
+                          placeholder={
+                            payoutMethod === 'cashapp'
+                              ? '$YourCashtag'
+                              : payoutMethod === 'gift_card'
+                              ? currentUser.email
+                              : 'phone or email registered with Zelle'
+                          }
+                          className="input-vellum w-full px-3.5 py-2.5 text-sm min-h-[44px]"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-3">
+                        <button
+                          type="submit"
+                          disabled={payoutBusy || redeemablePayoutBalance < 30}
+                          className="btn-enamel-red w-full py-3 px-4 rounded-xl text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 min-h-[44px] cursor-pointer disabled:opacity-50"
+                        >
+                          <Send className="w-4 h-4" />
+                          <span>
+                            {payoutBusy
+                              ? 'Sending...'
+                              : `Request $${redeemablePayoutBalance.toFixed(2)}`}
+                          </span>
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {payoutNotice && (
+                    <p className="text-xs font-semibold text-success bg-success-surface border border-success-border p-3 rounded-xl">
+                      {payoutNotice}
+                    </p>
+                  )}
+
+                  {myPayoutRequests.length > 0 && (
+                    <div className="space-y-2 pt-2">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-text-secondary">
+                        Payout History
+                      </h4>
+                      <div className="grid sm:grid-cols-2 gap-3">
+                        {myPayoutRequests.map((req) => (
+                          <div
+                            key={req.id}
+                            className="p-3.5 rounded-xl bg-surface-muted border border-border flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div>
+                              <span className="font-mono font-bold text-secondary">
+                                ${req.amount.toFixed(2)} · {PAYOUT_METHOD_LABELS[req.method]}
+                              </span>
+                              <p className="text-[11px] text-text-secondary">
+                                To: {req.destination} · {new Date(req.createdAt).toLocaleDateString()}
+                              </p>
+                            </div>
+                            <span
+                              className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase ${
+                                req.status === 'paid'
+                                  ? 'bg-success-surface text-success border border-success-border'
+                                  : 'bg-warning-surface text-warning border border-warning-border'
+                              }`}
+                            >
+                              {req.status === 'paid' ? 'Paid' : 'Pending'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* My Referrals Status List */}
+                <div className="card-chrome-enamel rounded-2xl p-6 sm:p-8 space-y-4">
+                  <div className="flex items-center justify-between gap-3 border-b border-border/70 pb-3">
+                    <div>
+                      <h3 className="font-slab text-xl font-bold text-secondary">
+                        My Referrals ({myReferrals.length})
+                      </h3>
+                      <p className="text-xs text-text-secondary mt-0.5">
+                        Track friends who booked using your referral code. $10.00 credit is awarded
+                        automatically once their signing is completed.
+                      </p>
+                    </div>
+                  </div>
+
+                  {myReferrals.length === 0 ? (
+                    <div className="p-8 text-center text-sm text-text-secondary">
+                      No referrals yet. Copy and share your code{' '}
+                      <strong className="font-mono text-primary">{effectiveReferralCode}</strong>{' '}
+                      above to start earning travel credits!
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-border/70">
+                      {myReferrals.map((ref) => (
+                        <div
+                          key={ref.id}
+                          className="py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm"
+                        >
+                          <div>
+                            <p className="font-bold text-secondary">
+                              {ref.referredFirstName}{' '}
+                              <span className="text-xs font-normal text-text-secondary">
+                                ({ref.referredMaskedEmail})
+                              </span>
+                            </p>
+                            <p className="text-[11px] text-text-secondary">
+                              Booked {new Date(ref.createdAt).toLocaleDateString()} · Code{' '}
+                              <span className="font-mono">{ref.referrerCode}</span>
+                            </p>
+                          </div>
+
+                          <span
+                            className={`px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider border ${
+                              ref.status === 'completed'
+                                ? 'bg-success-surface text-success border-success-border'
+                                : ref.status === 'cancelled'
+                                ? 'bg-error-surface text-error border-error-border'
+                                : 'bg-warning-surface text-warning border-warning-border'
+                            }`}
+                          >
+                            {ref.status === 'completed'
+                              ? 'Completed (+$10 Earned)'
+                              : ref.status === 'cancelled'
+                              ? 'Cancelled'
+                              : 'Pending'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
             )}
           </div>
         )}

@@ -3,7 +3,7 @@ import {
   ShieldCheck, Award, Clock, MapPin, Phone, Mail, 
   Home, Building, Activity, Users, Calendar
 } from 'lucide-react';
-import notaryLogo from '../assets/images/notary_logo_1785623795805.jpg';
+import { BrandLogo } from './BrandLogo';
 
 interface HeroSectionProps {
   onTabChange: (tab: 'home' | 'rates' | 'book' | 'contact') => void;
@@ -47,16 +47,7 @@ export default function HeroSection({ onTabChange }: HeroSectionProps) {
             <div className="relative mb-6">
               {/* Outer Concentric Art Deco Hairline Ring */}
               <div className="p-2 rounded-full border border-[#C8A45D]/35 bg-[#11161F]/40">
-                <div className="emblem-medallion w-36 h-36 sm:w-44 sm:h-44">
-                  <div className="emblem-medallion-inner w-full h-full">
-                    <img 
-                      src={notaryLogo} 
-                      alt="NotarEez 3D Gold Medallion Seal" 
-                      className="w-full h-full object-cover"
-                      referrerPolicy="no-referrer"
-                    />
-                  </div>
-                </div>
+                <BrandLogo variant="hero" className="w-36 h-36 sm:w-44 sm:h-44" />
               </div>
             </div>
             

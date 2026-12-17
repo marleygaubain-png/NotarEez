@@ -1,0 +1,214 @@
+{
+  "entities": {
+    "ClientUserProfile": {
+      "title": "ClientUserProfile",
+      "description": "Authenticated client profile created via the inquiry form or client portal for direct communication.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "role": { "type": "string", "enum": ["client"] },
+        "pushNotificationsEnabled": { "type": "boolean" },
+        "referralCode": { "type": "string", "maxLength": 24 },
+        "travelCreditBalance": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "name", "email", "role", "createdAt", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Mobile notary booking request, travel quote, referral discount/credit tracking, payment status, and dispatch lifecycle state.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "clientEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "clientPhone": { "type": "string", "maxLength": 40 },
+        "serviceId": { "type": "string", "maxLength": 64 },
+        "quantity": { "type": "number" },
+        "date": { "type": "string", "maxLength": 20 },
+        "timeSlot": { "type": "string", "maxLength": 32 },
+        "estimatedNotaryFee": { "type": "number" },
+        "baseTravelFee": { "type": "number" },
+        "estimatedTravelFee": { "type": "number" },
+        "estimatedTotal": { "type": "number" },
+        "referralCodeUsed": { "type": "string", "maxLength": 24 },
+        "referrerUid": { "type": "string", "maxLength": 128 },
+        "referralDiscountAmount": { "type": "number" },
+        "travelCreditApplied": { "type": "number" },
+        "referralRewardFulfilled": { "type": "boolean" },
+        "status": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "clientName", "clientEmail", "serviceId", "date", "timeSlot", "status", "createdAt"]
+    },
+    "ContactInquiry": {
+      "title": "ContactInquiry",
+      "description": "Client or Title/Lender inquiry linked to an authenticated client account for email, push, and live portal messaging.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "inquiryType": { "type": "string", "enum": ["general", "loan_signing_quote"] },
+        "name": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "message": { "type": "string", "maxLength": 4000 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "email", "message", "createdAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time 2-way chat message between an authenticated client and Georgina.",
+      "type": "object",
+      "properties": {
+        "bookingId": { "type": "string", "maxLength": 64 },
+        "senderRole": { "type": "string", "enum": ["owner", "client"] },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "text": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["bookingId", "senderRole", "senderName", "text", "createdAt"]
+    },
+    "ClientReview": {
+      "title": "ClientReview",
+      "description": "Customer testimonial published on NotarEez Signing Services.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 120 },
+        "city": { "type": "string", "maxLength": 120 },
+        "serviceType": { "type": "string", "maxLength": 120 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "city", "serviceType", "rating", "comment", "createdAt"]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Owner schedule, slot blocks, payment methods, and portal settings.",
+      "type": "object",
+      "properties": {
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "ReferralCodeIndex": {
+      "title": "ReferralCodeIndex",
+      "description": "Public uniqueness and validation index mapping uppercase referral codes to referrer UID and first name.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 24 },
+        "referrerUid": { "type": "string", "maxLength": 128 },
+        "referrerFirstName": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["code", "referrerUid", "referrerFirstName", "createdAt"]
+    },
+    "ReferralProfile": {
+      "title": "ReferralProfile",
+      "description": "Privacy-minimized referrer profile storing referral code and Travel Credit Balance (FL Ch. 117 travel fees only).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "firstName": { "type": "string", "maxLength": 60 },
+        "maskedEmail": { "type": "string", "maxLength": 254 },
+        "referralCode": { "type": "string", "maxLength": 24 },
+        "travelCreditBalance": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "name", "firstName", "maskedEmail", "referralCode", "travelCreditBalance", "updatedAt"]
+    },
+    "ReferralRecord": {
+      "title": "ReferralRecord",
+      "description": "Tracked customer referral tied to a first-time booking and credited +$10 on completion.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "bookingId": { "type": "string", "maxLength": 64 },
+        "referrerUid": { "type": "string", "maxLength": 128 },
+        "referrerCode": { "type": "string", "maxLength": 24 },
+        "referrerName": { "type": "string", "maxLength": 120 },
+        "referredFirstName": { "type": "string", "maxLength": 60 },
+        "referredMaskedEmail": { "type": "string", "maxLength": 254 },
+        "discountAmount": { "type": "number" },
+        "rewardAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "completed", "cancelled"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "completedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "bookingId", "referrerUid", "referrerCode", "status", "createdAt"]
+    },
+    "PayoutRequest": {
+      "title": "PayoutRequest",
+      "description": "Client payout redemption request ($30.00+ minimum) via Zelle, CashApp, or Digital Gift Card.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "maskedEmail": { "type": "string", "maxLength": 254 },
+        "referralCode": { "type": "string", "maxLength": 24 },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "enum": ["gift_card", "zelle", "cashapp"] },
+        "destination": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["pending", "paid"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "paidAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "uid", "clientName", "amount", "method", "destination", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/ClientUserProfile" },
+      "description": "Private authenticated client account profiles (strictly owned by request.auth.uid)."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Mobile notary bookings and travel quote lifecycle."
+    },
+    "/bookings/{bookingId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time 2-way communication thread for a booking."
+    },
+    "/inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/ContactInquiry" },
+      "description": "Client and NNA loan signing inquiries tied to client user accounts."
+    },
+    "/inquiries/{inquiryId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time 2-way communication thread for an inquiry."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ClientReview" },
+      "description": "Verified and client-submitted reviews."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Schedule, per-date slot blocks, accepted payment methods, and owner credentials."
+    },
+    "/referralCodes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCodeIndex" },
+      "description": "Unique uppercase referral code lookup index."
+    },
+    "/referralProfiles/{uid}": {
+      "schema": { "$ref": "#/entities/ReferralProfile" },
+      "description": "Referrer credit balances and codes (privacy-minimized)."
+    },
+    "/referrals/{referralId}": {
+      "schema": { "$ref": "#/entities/ReferralRecord" },
+      "description": "Tracked referrals and completion reward status."
+    },
+    "/payoutRequests/{payoutId}": {
+      "schema": { "$ref": "#/entities/PayoutRequest" },
+      "description": "Client payout requests ($30+ balance) and owner fulfillment history."
+    }
+  }
+}

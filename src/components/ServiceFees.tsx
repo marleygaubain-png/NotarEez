@@ -45,7 +45,7 @@ export default function ServiceFees({ onBookClick }: ServiceFeesProps) {
           </p>
           <div className="divider-art-deco max-w-sm mx-auto mb-5" />
           <p className="max-w-2xl mx-auto text-[#CFD5DF] text-sm md:text-[15px] leading-relaxed">
-            NotarEez Signing Services charges standard statutory rates for notarization, with transparent, flat-rate, and negotiable mobile travel convenience fees.
+            NotarEez Signing Services charges standard statutory rates for notarization, with transparent, flat-rate, mileage-based mobile travel convenience fees.
           </p>
         </div>
       </div>
@@ -109,9 +109,8 @@ export default function ServiceFees({ onBookClick }: ServiceFeesProps) {
                 <Milestone className="w-6 h-6 text-[#C8A45D] shrink-0" />
               </div>
               <p className="text-xs sm:text-sm text-[#4A5360] mb-6 leading-relaxed">
-                Based on round-trip distance from starting point in{' '}
-                <span className="text-[#6E521F] font-semibold">Eagle Lake, FL (subject to change)</span>. Travel fees are{' '}
-                <span className="text-[#6E521F] font-semibold">negotiable and will be agreed upon prior to finalized booking</span>, depending on where Georgina is at that moment in time.
+                Calculated automatically by driving distance from our dispatch area in{' '}
+                <span className="text-[#6E521F] font-semibold">Eagle Lake, FL</span> using published mileage tiers and confirmed upfront prior to finalizing your booking.
               </p>
 
               <div className="grid grid-cols-2 gap-3 mb-5">
@@ -258,7 +257,7 @@ export default function ServiceFees({ onBookClick }: ServiceFeesProps) {
                     <span>Travel Fee & Communication</span>
                   </div>
                   <p className="leading-relaxed text-xs">
-                    Travel fees are <span className="text-[#6E521F] font-semibold">negotiable and agreed upon prior to finalized booking</span> based on a starting point of Eagle Lake, FL (which is subject to change depending on Georgina's location at that moment in time). You will receive a follow-up communication via <span className="text-[#11161F] font-semibold">text message</span> about the travel fee if it applies.
+                    Travel fees are <span className="text-[#6E521F] font-semibold">calculated upfront by driving distance</span> from Eagle Lake, FL. You will receive updates and quote approvals via <span className="text-[#11161F] font-semibold">email and website push notifications</span>.
                   </p>
                 </div>
 

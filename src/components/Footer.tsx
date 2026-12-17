@@ -43,9 +43,14 @@ export function Footer({ onNavigate }: FooterProps) {
               {brand.statuteNotice}
             </p>
 
-            <div className="inline-flex items-center gap-2 text-xs font-semibold text-primary-light">
-              <ShieldCheck className="w-4 h-4 text-primary-light shrink-0" aria-hidden="true" />
-              <span>{brand.leadNotaryCredentials}</span>
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-2 text-xs font-bold text-primary-light">
+                <ShieldCheck className="w-4 h-4 text-primary-light shrink-0" aria-hidden="true" />
+                <span>NNA Certified Notary Signing Agent · Background Screened</span>
+              </div>
+              <p className="text-[11px] text-chrome-light leading-snug">
+                {brand.leadNotaryCredentials}
+              </p>
             </div>
           </div>
 
@@ -59,7 +64,7 @@ export function Footer({ onNavigate }: FooterProps) {
                 { key: 'home' as CustomerTabKey, label: 'Home' },
                 { key: 'services' as CustomerTabKey, label: 'Packages & Statutory Rates' },
                 { key: 'book-now' as CustomerTabKey, label: 'Book Online' },
-                { key: 'appointments' as CustomerTabKey, label: 'My Appointments' },
+                { key: 'appointments' as CustomerTabKey, label: 'My Account' },
                 { key: 'service-area' as CustomerTabKey, label: 'Service Area' },
                 { key: 'meet-notary' as CustomerTabKey, label: 'Meet Your Notary' },
                 { key: 'faq' as CustomerTabKey, label: 'Notary FAQ' },
@@ -156,7 +161,7 @@ export function Footer({ onNavigate }: FooterProps) {
             © {new Date().getFullYear()} {brand.fullName}. All Rights Reserved.
           </p>
           <p className="text-[11px] text-chrome-light/80">
-            Owned &amp; Operated by {brand.leadNotaryName} · Central Florida Mobile Notary
+            Owned &amp; Operated by {brand.leadNotaryName} · NNA Certified Notary Signing Agent · Central Florida
           </p>
         </div>
       </div>

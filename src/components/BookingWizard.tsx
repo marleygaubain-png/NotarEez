@@ -4,6 +4,7 @@ import {
   TRAVEL_OPTIONS,
   TRAVEL_BRACKETS,
   Booking,
+  ClientUserProfile,
   ContactInquiry,
   DateSlotBlocks,
   WeeklySchedule,
@@ -15,10 +16,22 @@ import {
   Calendar as CalendarIcon, Clock, MapPin, User, Mail, Phone, 
   ChevronRight, ChevronLeft, CheckCircle2, AlertCircle, 
   ShieldCheck, Calculator, Building, Landmark, FileText, Info,
-  Navigation, Loader2
+  Navigation, Loader2, Lock, Eye, EyeOff, UserPlus, LogIn, UserCheck, Briefcase,
+  Gift, Tag, Check, X
 } from 'lucide-react';
 import ContactQRCode from './ContactQRCode';
 import { fetchTripDistanceQuote, type TripDistanceResponse } from '../services/tripDistanceService';
+import {
+  formatAuthErrorMessage,
+  registerClientWithPassword,
+  signInClientWithGoogle,
+  signInClientWithPassword,
+} from '../services/clientAuthService';
+import {
+  roundCurrency,
+  validateReferralCodeForBooking,
+  type ReferralValidationResult,
+} from '../services/referralService';
 
 interface BookingWizardProps {
   onBookingCreated: (booking: Booking) => void;
@@ -28,6 +41,9 @@ interface BookingWizardProps {
   dateSlotBlocks?: DateSlotBlocks;
   initialPrefill?: BookingPrefill | null;
   onClearPrefill?: () => void;
+  currentUser: ClientUserProfile | null;
+  onAuthSuccess?: (profile: ClientUserProfile) => void;
+  onOpenLoanSigningModal?: () => void;
 }
 
 export default function BookingWizard({
@@ -38,6 +54,9 @@ export default function BookingWizard({
   dateSlotBlocks = {},
   initialPrefill,
   onClearPrefill,
+  currentUser,
+  onAuthSuccess,
+  onOpenLoanSigningModal,
 }: BookingWizardProps) {
   const [step, setStep] = useState(1);
   
@@ -58,19 +77,40 @@ export default function BookingWizard({
   const [selectedSlot, setSelectedSlot] = useState(''); // e.g., "10:00 AM"
   const [currentMonth, setCurrentMonth] = useState(new Date()); // For inline calendar navigation
 
-  // Step 4: Contact Details
-  const [clientName, setClientName] = useState('');
-  const [clientEmail, setClientEmail] = useState('');
-  const [clientPhone, setClientPhone] = useState('');
+  // Step 4: Contact Details & Client Account Login
+  const [clientName, setClientName] = useState(currentUser?.name || '');
+  const [clientEmail, setClientEmail] = useState(currentUser?.email || '');
+  const [clientPhone, setClientPhone] = useState(currentUser?.phone || '');
   const [additionalNotes, setAdditionalNotes] = useState('');
+  const [authMode, setAuthMode] = useState<'register' | 'signin'>('register');
+  const [accountPassword, setAccountPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [authSubmitting, setAuthSubmitting] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   // Step 5: Success State
   const [createdBooking, setCreatedBooking] = useState<Booking | null>(null);
+
+  // Referral Code & Travel Credit State (Step 4 — strictly toward Travel Fee per FL Ch. 117)
+  const [referralInput, setReferralInput] = useState('');
+  const [applyingReferral, setApplyingReferral] = useState(false);
+  const [referralError, setReferralError] = useState<string | null>(null);
+  const [appliedReferral, setAppliedReferral] = useState<ReferralValidationResult | null>(null);
+  const [applyTravelCredit, setApplyTravelCredit] = useState(false);
 
   // Live driving mileage calculation state (Step 2)
   const [calculatingTrip, setCalculatingTrip] = useState(false);
   const [tripCalcError, setTripCalcError] = useState<string | null>(null);
   const [tripCalcResult, setTripCalcResult] = useState<TripDistanceResponse | null>(null);
+
+  useEffect(() => {
+    if (currentUser) {
+      setClientName((prev) => prev || currentUser.name || '');
+      setClientEmail(currentUser.email || '');
+      setClientPhone((prev) => prev || currentUser.phone || '');
+    }
+  }, [currentUser]);
 
   // Sync quick-schedule / package / saved-profile prefill into wizard state
   useEffect(() => {
@@ -160,26 +200,74 @@ export default function BookingWizard({
   const selectedLocation = TRAVEL_OPTIONS.find(l => l.id === locationType) || TRAVEL_OPTIONS[0];
   const selectedDistanceBracket = TRAVEL_BRACKETS.find(b => b.id === distanceBracketId) || TRAVEL_BRACKETS[0];
 
-  // Dynamically calculate estimated fees
+  // Dynamically calculate estimated fees (FL Ch. 117: discounts/credits apply ONLY to Travel Fee)
   const calculateEstimatedFees = () => {
     const notaryFee = selectedService.fee * quantity;
-    let travelFee = 0;
-    
+    let baseTravelFee = 0;
+
     if (selectedDistanceBracket.id === 'over_40') {
       const extraMiles = Math.max(0, customDistanceMiles - 40);
-      travelFee = 60 + extraMiles * 1.0;
+      baseTravelFee = 60 + extraMiles * 1.0;
     } else {
-      travelFee = selectedDistanceBracket.fee;
+      baseTravelFee = selectedDistanceBracket.fee;
     }
-    
+
+    const referralDiscount = appliedReferral?.valid
+      ? roundCurrency(Math.min(appliedReferral.discountAmount ?? 10, baseTravelFee))
+      : 0;
+
+    const availableCredit = roundCurrency(Math.max(0, currentUser?.travelCreditBalance ?? 0));
+    const remainingTravelAfterReferral = roundCurrency(Math.max(0, baseTravelFee - referralDiscount));
+    const travelCreditApplied =
+      applyTravelCredit && availableCredit > 0 && !isForcedInquiry
+        ? roundCurrency(Math.min(availableCredit, remainingTravelAfterReferral))
+        : 0;
+
+    const travelFee = roundCurrency(Math.max(0, baseTravelFee - referralDiscount - travelCreditApplied));
+
     return {
       notaryFee,
+      baseTravelFee,
+      referralDiscount,
+      travelCreditApplied,
       travelFee,
-      total: notaryFee + travelFee
+      total: roundCurrency(notaryFee + travelFee),
     };
   };
 
-  const { notaryFee, travelFee, total } = calculateEstimatedFees();
+  const {
+    notaryFee,
+    baseTravelFee,
+    referralDiscount,
+    travelCreditApplied,
+    travelFee,
+    total,
+  } = calculateEstimatedFees();
+
+  const handleApplyReferralCode = async () => {
+    setReferralError(null);
+    if (!referralInput.trim()) {
+      setReferralError('Please enter a referral code.');
+      return;
+    }
+    setApplyingReferral(true);
+    try {
+      const res = await validateReferralCodeForBooking({
+        code: referralInput,
+        clientEmail: currentUser?.email || clientEmail,
+        currentUser,
+        existingBookings,
+      });
+      if (!res.valid) {
+        setAppliedReferral(null);
+        setReferralError(res.error || 'Invalid referral code.');
+      } else {
+        setAppliedReferral(res);
+      }
+    } finally {
+      setApplyingReferral(false);
+    }
+  };
 
   // Custom Inline Calendar Logic
   const daysInMonth = (date: Date) => {
@@ -278,7 +366,15 @@ export default function BookingWizard({
     }
     if (step === 4) {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      return clientName.trim() !== '' && emailRegex.test(clientEmail) && clientPhone.trim().length >= 7;
+      const basicValid =
+        emailRegex.test(clientEmail.trim()) &&
+        (currentUser || authMode === 'signin' || clientName.trim() !== '');
+      if (!basicValid) return false;
+      if (!currentUser) {
+        if (accountPassword.length < 6) return false;
+        if (authMode === 'register' && accountPassword !== confirmPassword) return false;
+      }
+      return true;
     }
     return true;
   };
@@ -297,69 +393,171 @@ export default function BookingWizard({
     }
   };
 
-  // Complete Booking Submission or Inquiry Submission
-  const handleSubmitBooking = (e: React.FormEvent) => {
+  const handleGoogleSignIn = async () => {
+    setAuthError(null);
+    setAuthSubmitting(true);
+    try {
+      const { profile } = await signInClientWithGoogle();
+      onAuthSuccess?.(profile);
+    } catch (err) {
+      setAuthError(formatAuthErrorMessage(err).message);
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  // Complete Booking Submission or Inquiry Submission (requires authenticated client session)
+  const handleSubmitBooking = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isStepValid()) return;
+    if (!isStepValid() || authSubmitting) return;
+    setAuthError(null);
+    setAuthSubmitting(true);
 
-    if (isForcedInquiry) {
-      // Create Inquiry
-      const inquiryId = 'INQ-' + Math.floor(100000 + Math.random() * 900000);
-      const serviceName = selectedService.name;
-      const fullInquiryMessage = `[Forced Inquiry via Work Schedule] [Requested Slot: ${selectedDate} at ${selectedSlot}] client wants ${serviceName} (x${quantity}) at ${streetAddress}, ${city}, FL ${zipCode}. Travel Bracket: ${selectedDistanceBracket.milesRange}. Customer Note: ${additionalNotes}`;
+    try {
+      let activeUserId = currentUser?.uid;
+      let activeName = (clientName || currentUser?.name || '').trim();
+      let activeEmail = (currentUser?.email || clientEmail).trim();
 
-      const newInquiry: ContactInquiry = {
-        id: inquiryId,
-        name: clientName,
-        email: clientEmail,
-        phone: clientPhone,
-        message: fullInquiryMessage,
-        createdAt: new Date().toISOString()
-      };
+      if (!currentUser) {
+        if (authMode === 'register') {
+          const { profile } = await registerClientWithPassword({
+            name: activeName,
+            email: activeEmail,
+            password: accountPassword,
+            phone: clientPhone.trim() || undefined,
+          });
+          activeUserId = profile.uid;
+          activeName = profile.name;
+          activeEmail = profile.email;
+          onAuthSuccess?.(profile);
+        } else {
+          const { profile } = await signInClientWithPassword({
+            email: activeEmail,
+            password: accountPassword,
+          });
+          activeUserId = profile.uid;
+          activeName = activeName || profile.name;
+          activeEmail = profile.email;
+          onAuthSuccess?.(profile);
+        }
+      }
 
-      onInquiryCreated(newInquiry);
-      setStep(5);
-    } else {
-      const bookingId = 'BK-' + Math.floor(100000 + Math.random() * 900000);
-      const nowIso = new Date().toISOString();
+      if (isForcedInquiry) {
+        // Create Inquiry linked to authenticated client
+        const inquiryId = 'INQ-' + Math.floor(100000 + Math.random() * 900000);
+        const serviceName = selectedService.name;
+        const fullInquiryMessage = `[Forced Inquiry via Work Schedule] [Requested Slot: ${selectedDate} at ${selectedSlot}] client wants ${serviceName} (x${quantity}) at ${streetAddress}, ${city}, FL ${zipCode}. Travel Bracket: ${selectedDistanceBracket.milesRange}. Customer Note: ${additionalNotes}`;
 
-      const newBooking: Booking = {
-        id: bookingId,
-        clientName,
-        clientEmail,
-        clientPhone,
-        serviceId: selectedServiceId,
-        quantity,
-        locationType,
-        customAddress: `${streetAddress}, ${city}, FL ${zipCode}`,
-        distanceBracketId: distanceBracketId,
-        customDistanceMiles: distanceBracketId === 'over_40' ? customDistanceMiles : undefined,
-        date: selectedDate,
-        timeSlot: selectedSlot,
-        additionalNotes: additionalNotes.trim() !== '' ? additionalNotes : undefined,
-        estimatedNotaryFee: notaryFee,
-        estimatedTravelFee: travelFee,
-        estimatedTotal: total,
-        status: 'pending_review',
-        slotLocked: false,
-        statusHistory: [
-          {
-            status: 'pending_review',
-            label: 'Pending Review',
-            timestamp: nowIso,
-            actor: 'client',
-            note: 'Booking request submitted online',
-          },
-        ],
-        emailLog: [],
-        unreadByOwnerCount: 0,
-        unreadByClientCount: 0,
-        createdAt: nowIso
-      };
+        const newInquiry: ContactInquiry = {
+          id: inquiryId,
+          userId: activeUserId,
+          name: activeName || 'Client',
+          email: activeEmail,
+          phone: clientPhone.trim(),
+          message: fullInquiryMessage,
+          createdAt: new Date().toISOString(),
+          unreadByOwnerCount: 0,
+          unreadByClientCount: 0,
+        };
 
-      onBookingCreated(newBooking);
-      setCreatedBooking(newBooking);
-      setStep(5);
+        onInquiryCreated(newInquiry);
+        setAccountPassword('');
+        setConfirmPassword('');
+        setStep(5);
+      } else {
+        const bookingId = 'BK-' + Math.floor(100000 + Math.random() * 900000);
+        const nowIso = new Date().toISOString();
+
+        // Re-validate referral code against final authenticated user/email before writing booking
+        let verifiedReferral: ReferralValidationResult | null = null;
+        if (appliedReferral?.valid && appliedReferral.code) {
+          const recheck = await validateReferralCodeForBooking({
+            code: appliedReferral.code,
+            clientEmail: activeEmail,
+            currentUser: currentUser ?? (activeUserId ? {
+              uid: activeUserId,
+              name: activeName,
+              email: activeEmail,
+              role: 'client',
+              createdAt: nowIso,
+              updatedAt: nowIso,
+            } : null),
+            existingBookings,
+          });
+          if (recheck.valid) {
+            verifiedReferral = recheck;
+          } else {
+            setAppliedReferral(null);
+            setReferralError(recheck.error || 'Referral code is no longer eligible.');
+            setAuthSubmitting(false);
+            return;
+          }
+        }
+
+        const finalReferralDiscount = verifiedReferral
+          ? roundCurrency(Math.min(verifiedReferral.discountAmount ?? 10, baseTravelFee))
+          : 0;
+        const finalTravelFee = roundCurrency(
+          Math.max(0, baseTravelFee - finalReferralDiscount - travelCreditApplied)
+        );
+        const finalTotal = roundCurrency(notaryFee + finalTravelFee);
+
+        const newBooking: Booking = {
+          id: bookingId,
+          userId: activeUserId,
+          clientName: activeName || 'Client',
+          clientEmail: activeEmail,
+          clientPhone: clientPhone.trim() || 'Not provided',
+          serviceId: selectedServiceId,
+          quantity,
+          locationType,
+          customAddress: `${streetAddress}, ${city}, FL ${zipCode}`,
+          distanceBracketId: distanceBracketId,
+          customDistanceMiles: distanceBracketId === 'over_40' ? customDistanceMiles : undefined,
+          date: selectedDate,
+          timeSlot: selectedSlot,
+          additionalNotes: additionalNotes.trim() !== '' ? additionalNotes : undefined,
+          estimatedNotaryFee: notaryFee,
+          baseTravelFee,
+          estimatedTravelFee: finalTravelFee,
+          estimatedTotal: finalTotal,
+          ...(verifiedReferral
+            ? {
+                referralCodeUsed: verifiedReferral.code,
+                referrerUid: verifiedReferral.referrerUid,
+                referrerName: verifiedReferral.referrerName,
+                referralDiscountAmount: finalReferralDiscount,
+                referralRewardFulfilled: false,
+              }
+            : {}),
+          ...(travelCreditApplied > 0 ? { travelCreditApplied } : {}),
+          status: 'pending_review',
+          slotLocked: false,
+          statusHistory: [
+            {
+              status: 'pending_review',
+              label: 'Pending Review',
+              timestamp: nowIso,
+              actor: 'client',
+              note: 'Booking request submitted online',
+            },
+          ],
+          emailLog: [],
+          unreadByOwnerCount: 0,
+          unreadByClientCount: 0,
+          createdAt: nowIso
+        };
+
+        onBookingCreated(newBooking);
+        setCreatedBooking(newBooking);
+        setAccountPassword('');
+        setConfirmPassword('');
+        setStep(5);
+      }
+    } catch (err) {
+      setAuthError(formatAuthErrorMessage(err).message);
+    } finally {
+      setAuthSubmitting(false);
     }
   };
 
@@ -447,6 +645,27 @@ export default function BookingWizard({
                     Which document types do you need notarized and where?
                   </p>
                 </div>
+
+                {onOpenLoanSigningModal && (
+                  <div className="p-4 rounded-xl bg-[#11161F] text-[#F7F4EC] border border-[#C8A45D]/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider font-bold text-[#F5E2AC]">
+                        <Briefcase className="w-3.5 h-3.5 shrink-0" />
+                        Title Company, Escrow Officer, Lender or Realtor?
+                      </span>
+                      <p className="text-xs text-[#CFD5DF] leading-relaxed">
+                        Loan signings (Purchases, Refinances, HELOCs, Reverse Mortgages) are quoted custom—not billed through the $10/act calculator.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onOpenLoanSigningModal}
+                      className="btn-enamel-red px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider shrink-0 cursor-pointer"
+                    >
+                      Request Loan Signing Quote
+                    </button>
+                  </div>
+                )}
 
                 {/* Service Picker */}
                 <div className="space-y-3">
@@ -921,7 +1140,7 @@ export default function BookingWizard({
                     }`}>
                       {isForcedInquiry ? (
                         <>
-                          <Info className="w-4 h-4 shrink-0" /> Mobile Inquiry Required
+                          <Info className="w-4 h-4 shrink-0" /> Inquiry &amp; Email Quote Required
                         </>
                       ) : (
                         <>
@@ -969,7 +1188,7 @@ export default function BookingWizard({
 
                     <div>
                       <label className="block text-xs font-semibold text-[#1E242B] mb-1.5 uppercase tracking-wider">
-                        Email Address
+                        Email Address (Used for Login &amp; Updates)
                       </label>
                       <div className="relative">
                         <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#755928]">
@@ -978,17 +1197,110 @@ export default function BookingWizard({
                         <input 
                           type="email" 
                           required
+                          readOnly={Boolean(currentUser)}
                           value={clientEmail}
                           onChange={(e) => setClientEmail(e.target.value)}
                           placeholder="johndoe@example.com"
-                          className="input-vellum w-full pl-10 pr-4 py-2.5 text-sm min-h-[46px]"
+                          className={`input-vellum w-full pl-10 pr-4 py-2.5 text-sm min-h-[46px] ${currentUser ? 'opacity-80 cursor-not-allowed' : ''}`}
                         />
                       </div>
                     </div>
 
+                    {currentUser ? (
+                      <div className="p-3 rounded-xl bg-[#11161F] text-[#F7F4EC] border border-[#C8A45D]/40 flex items-center gap-2.5 text-xs">
+                        <UserCheck className="w-4 h-4 text-[#F5E2AC] shrink-0" />
+                        <span>
+                          Signed in as <strong className="text-[#F5E2AC]">{currentUser.name}</strong> for live portal messaging &amp; push updates.
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="p-3.5 rounded-xl bg-[#FAF4E6]/90 border border-[#C8A45D]/45 space-y-2.5">
+                        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[#EFE9DA]">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAuthMode('register');
+                              setAuthError(null);
+                            }}
+                            className={`py-1.5 px-2 rounded-md text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${
+                              authMode === 'register'
+                                ? 'bg-[#11161F] text-[#F5E2AC]'
+                                : 'text-[#4A5360]'
+                            }`}
+                          >
+                            <UserPlus className="w-3 h-3" />
+                            <span>Create Password</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAuthMode('signin');
+                              setAuthError(null);
+                            }}
+                            className={`py-1.5 px-2 rounded-md text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${
+                              authMode === 'signin'
+                                ? 'bg-[#11161F] text-[#F5E2AC]'
+                                : 'text-[#4A5360]'
+                            }`}
+                          >
+                            <LogIn className="w-3 h-3" />
+                            <span>Existing Sign In</span>
+                          </button>
+                        </div>
+
+                        <div className="relative">
+                          <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-[#755928]">
+                            <Lock className="w-3.5 h-3.5" />
+                          </span>
+                          <input
+                            type={showPassword ? 'text' : 'password'}
+                            required
+                            minLength={6}
+                            value={accountPassword}
+                            onChange={(e) => setAccountPassword(e.target.value)}
+                            placeholder={
+                              authMode === 'register'
+                                ? 'Create login password (min. 6 chars)'
+                                : 'Enter your account password'
+                            }
+                            className="input-vellum w-full pl-9 pr-9 py-2 text-xs min-h-[40px]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword((s) => !s)}
+                            className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-[#5C6470] cursor-pointer"
+                            aria-label="Toggle password visibility"
+                          >
+                            {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
+
+                        {authMode === 'register' && (
+                          <input
+                            type={showPassword ? 'text' : 'password'}
+                            required
+                            minLength={6}
+                            value={confirmPassword}
+                            onChange={(e) => setConfirmPassword(e.target.value)}
+                            placeholder="Confirm password"
+                            className="input-vellum w-full px-3 py-2 text-xs min-h-[40px]"
+                          />
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={authSubmitting}
+                          onClick={handleGoogleSignIn}
+                          className="w-full py-1.5 px-3 rounded-lg bg-white border border-[#C8A45D]/50 text-[#11161F] text-[11px] font-bold hover:bg-[#FAF8F3] cursor-pointer"
+                        >
+                          Or Continue with Google
+                        </button>
+                      </div>
+                    )}
+
                     <div>
                       <label className="block text-xs font-semibold text-[#1E242B] mb-1.5 uppercase tracking-wider">
-                        Phone Number
+                        Phone Number <span className="text-[#5C6470] font-normal">(Optional — No Verification)</span>
                       </label>
                       <div className="relative">
                         <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#755928]">
@@ -996,7 +1308,6 @@ export default function BookingWizard({
                         </span>
                         <input 
                           type="tel" 
-                          required
                           value={clientPhone}
                           onChange={(e) => setClientPhone(e.target.value)}
                           placeholder="(407) 555-0199"
@@ -1014,11 +1325,17 @@ export default function BookingWizard({
                       rows={6}
                       value={additionalNotes}
                       onChange={(e) => setAdditionalNotes(e.target.value)}
-                      placeholder="e.g. Please call upon arrival, documents need two witnesses, hospital floor details, etc."
+                      placeholder="e.g. Gate code, documents need two witnesses, hospital floor details, etc."
                       className="input-vellum w-full p-3.5 text-sm resize-none"
                     ></textarea>
                   </div>
                 </div>
+
+                {authError && (
+                  <div className="p-3 rounded-xl bg-error-surface border border-error-border text-xs text-error font-semibold">
+                    {authError}
+                  </div>
+                )}
 
                 {/* Checklist Requirements */}
                 <div className="p-4 bg-[#FAF8F3] rounded-lg border border-[#C8A45D]/40 space-y-2">
@@ -1036,11 +1353,109 @@ export default function BookingWizard({
                 {isForcedInquiry && (
                   <div className="p-4 bg-[#FFF8E6] rounded-lg border border-[#B08B42] space-y-1.5">
                     <h4 className="text-xs font-display font-bold text-[#755928] flex items-center gap-1.5 uppercase tracking-wider">
-                      <Info className="w-4 h-4 text-[#A8833E]" /> Georgina is Away / Mobile during this slot
+                      <Info className="w-4 h-4 text-[#A8833E]" /> Georgina is Away / Custom Slot Selected
                     </h4>
                     <p className="text-xs text-[#3A424E] leading-relaxed">
-                      Because Georgina is scheduled for mobile notary field services or outside standard hours during this slot, this appointment is <strong className="text-[#755928]">Inquiry Only</strong>. Submit your request below, and Georgina will review and follow up with you via text to finalize travel details and coordinate the meeting.
+                      Because Georgina is scheduled outside standard instant-booking hours during this slot, this appointment is <strong className="text-[#755928]">Inquiry Only</strong>. Submit your request below, and Georgina will follow up via <strong className="text-[#755928]">email, live portal chat, and website push notifications</strong> to finalize travel details.
                     </p>
+                  </div>
+                )}
+
+                {/* Referral Code & Travel Credit Panel (Applies strictly to Travel Fee per FL Ch. 117) */}
+                {!isForcedInquiry && (
+                  <div className="p-4 sm:p-5 rounded-xl bg-[#FAF4E6] border border-[#C8A45D]/60 space-y-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-xs font-display font-bold text-[#6E521F] flex items-center gap-1.5 uppercase tracking-wider">
+                        <Gift className="w-4 h-4 text-[#8E6B2A]" /> Referral Code &amp; Travel Credits
+                      </h4>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#755928]">
+                        Applies Strictly to Mobile Travel Fee (FL Ch. 117)
+                      </span>
+                    </div>
+
+                    {/* First-Time Referral Code Input */}
+                    <div className="space-y-2">
+                      <label className="block text-[11px] font-bold text-[#3A424E]">
+                        Have a Friend&apos;s Referral Code? ($10 Off First-Time Travel Fee)
+                      </label>
+                      {appliedReferral?.valid ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] text-xs text-[#047857]">
+                          <div className="flex items-center gap-2 font-bold">
+                            <Check className="w-4 h-4 shrink-0" />
+                            <span>
+                              Code <span className="font-mono">{appliedReferral.code}</span> applied
+                              {appliedReferral.referrerName ? ` (Referred by ${appliedReferral.referrerName})` : ''}
+                              {' '}— -${referralDiscount.toFixed(2)} off Travel Fee
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAppliedReferral(null);
+                              setReferralInput('');
+                              setReferralError(null);
+                            }}
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-[#B91C1C] hover:underline cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" /> Remove
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <div className="relative flex-1">
+                            <Tag className="w-4 h-4 text-[#8E6B2A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="text"
+                              value={referralInput}
+                              onChange={(e) => {
+                                setReferralInput(e.target.value.toUpperCase());
+                                setReferralError(null);
+                              }}
+                              placeholder="Enter referral code (e.g., MA4821)"
+                              className="input-vellum w-full pl-9 pr-3 py-2 text-xs font-mono uppercase tracking-wider min-h-[40px]"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            disabled={applyingReferral || !referralInput.trim()}
+                            onClick={handleApplyReferralCode}
+                            className="btn-enamel-navy px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider text-primary-light min-h-[40px] cursor-pointer disabled:opacity-45"
+                          >
+                            {applyingReferral ? 'Checking...' : 'Apply Code'}
+                          </button>
+                        </div>
+                      )}
+                      {referralError && (
+                        <p className="text-xs font-semibold text-[#B91C1C]">{referralError}</p>
+                      )}
+                    </div>
+
+                    {/* Signed-in Travel Credit Balance Toggle */}
+                    {currentUser && (currentUser.travelCreditBalance ?? 0) > 0 && (
+                      <label className="flex items-center justify-between gap-3 p-3 rounded-lg bg-white border border-[#C8A45D]/50 cursor-pointer">
+                        <div className="flex items-center gap-2.5 text-xs">
+                          <input
+                            type="checkbox"
+                            checked={applyTravelCredit}
+                            onChange={(e) => setApplyTravelCredit(e.target.checked)}
+                            className="accent-[#B58B2E] w-4 h-4"
+                          />
+                          <div>
+                            <span className="font-bold text-[#11161F] block">
+                              Apply Travel Credit (${(currentUser.travelCreditBalance ?? 0).toFixed(2)} available)
+                            </span>
+                            <span className="text-[11px] text-[#5C6470]">
+                              Applies toward your Mobile Travel Fee only (Statutory Notary Fee remains untouched).
+                            </span>
+                          </div>
+                        </div>
+                        {applyTravelCredit && travelCreditApplied > 0 && (
+                          <span className="font-mono font-bold text-xs text-[#047857] shrink-0">
+                            -${travelCreditApplied.toFixed(2)}
+                          </span>
+                        )}
+                      </label>
+                    )}
                   </div>
                 )}
 
@@ -1057,20 +1472,51 @@ export default function BookingWizard({
                     <span>Quantity of acts:</span>
                     <span className="text-right text-[#F7F4EC] font-mono tabular-nums">{quantity}x</span>
 
-                    <span>Notary fee ({quantity} x ${selectedService.fee}):</span>
-                    <span className="text-right text-[#F7F4EC] font-mono tabular-nums">${notaryFee}.00</span>
+                    <span>FL Statutory Notary Fee ({quantity} x ${selectedService.fee}):</span>
+                    <span className="text-right text-[#F7F4EC] font-mono tabular-nums">${notaryFee.toFixed(2)}</span>
 
                     <span>Travel destination:</span>
                     <span className="text-right text-[#F7F4EC]">{selectedLocation.name}</span>
 
-                    <span>Travel distance fee:</span>
-                    <span className="text-right text-[#F7F4EC] font-mono tabular-nums">${travelFee}.00</span>
+                    <span>Base Mobile Travel Fee:</span>
+                    <span className="text-right text-[#F7F4EC] font-mono tabular-nums">${baseTravelFee.toFixed(2)}</span>
+
+                    {referralDiscount > 0 && (
+                      <>
+                        <span className="text-[#86EFAC]">
+                          Referral Discount ({appliedReferral?.code} — Travel Fee only):
+                        </span>
+                        <span className="text-right text-[#86EFAC] font-mono tabular-nums">
+                          -${referralDiscount.toFixed(2)}
+                        </span>
+                      </>
+                    )}
+
+                    {travelCreditApplied > 0 && (
+                      <>
+                        <span className="text-[#86EFAC]">
+                          Travel Credit Applied (Travel Fee only):
+                        </span>
+                        <span className="text-right text-[#86EFAC] font-mono tabular-nums">
+                          -${travelCreditApplied.toFixed(2)}
+                        </span>
+                      </>
+                    )}
+
+                    {(referralDiscount > 0 || travelCreditApplied > 0) && (
+                      <>
+                        <span className="font-semibold text-[#F7F4EC]">Net Mobile Travel Fee:</span>
+                        <span className="text-right text-[#F7F4EC] font-mono font-bold tabular-nums">
+                          ${travelFee.toFixed(2)}
+                        </span>
+                      </>
+                    )}
 
                     <span className="font-display font-bold text-[#F5E2AC] text-sm mt-2 pt-3 border-t border-[#C8A45D]/30">
                       Estimated Total:
                     </span>
                     <span className="text-right text-[#F5E2AC] text-lg font-bold font-mono tabular-nums mt-2 pt-3 border-t border-[#C8A45D]/30">
-                      ${total}.00
+                      ${total.toFixed(2)}
                     </span>
                   </div>
                 </div>
@@ -1101,7 +1547,7 @@ export default function BookingWizard({
                       Status: Pending Administrative Review
                     </p>
                     <p className="text-sm text-[#4A5360] mt-2 max-w-md mx-auto leading-relaxed">
-                      Thank you for your request! Your inquiry has been sent to <strong>Georgina Aubain</strong>. Because this slot requires mobile schedule verification, she will review your address and text you shortly to finalize details.
+                      Thank you for your request! Your inquiry has been sent to <strong>Georgina Aubain</strong>. She will review your address and reply via <strong>email, live portal chat, and website push notifications</strong> to finalize details.
                     </p>
                   </div>
                 ) : (
@@ -1113,7 +1559,7 @@ export default function BookingWizard({
                       Booking Ref: {createdBooking ? createdBooking.id : 'BK-REQUEST'} · Pending Notary Confirmation
                     </p>
                     <p className="text-sm text-[#4A5360] mt-2 max-w-md mx-auto leading-relaxed">
-                      Your request has been sent to <strong>Georgina Aubain</strong> along with an email confirmation. Track live status updates, approve any quote updates, or message Georgina anytime in <strong>My Appointments</strong>.
+                      Your request has been sent to <strong>Georgina Aubain</strong> along with an email confirmation. Track live status updates, enable website push alerts, or message Georgina anytime in <strong>My Account</strong>.
                     </p>
                   </div>
                 )}
@@ -1137,8 +1583,8 @@ export default function BookingWizard({
                         <span className="text-[#F7F4EC] font-bold text-right">{clientName}</span>
                       </div>
                       <div className="flex justify-between gap-2">
-                        <span className="text-[#9BA4B2]">CONTACT:</span>
-                        <span className="text-[#F7F4EC] text-right">{clientPhone}</span>
+                        <span className="text-[#9BA4B2]">EMAIL:</span>
+                        <span className="text-[#F7F4EC] text-right truncate max-w-[180px]">{clientEmail}</span>
                       </div>
                       <div className="flex justify-between gap-2">
                         <span className="text-[#9BA4B2]">APPT DATE:</span>
@@ -1162,12 +1608,20 @@ export default function BookingWizard({
                         <span className="text-[#9BA4B2]">TYPE:</span>
                         <span className="text-[#EAD196] font-bold text-right">{isForcedInquiry ? 'OFFSITE INQUIRY' : 'ONLINE BOOKING'}</span>
                       </div>
+                      {(createdBooking?.referralDiscountAmount || createdBooking?.travelCreditApplied) ? (
+                        <div className="flex justify-between gap-2 text-[#86EFAC]">
+                          <span>TRAVEL SAVINGS:</span>
+                          <span className="font-bold text-right">
+                            -${((createdBooking?.referralDiscountAmount ?? 0) + (createdBooking?.travelCreditApplied ?? 0)).toFixed(2)}
+                          </span>
+                        </div>
+                      ) : null}
                     </div>
                     
                     <div className="p-5 border-t border-[#C8A45D]/35 bg-[#0D121A]">
                       <div className="flex justify-between font-bold text-[#F5E2AC] text-sm tabular-nums">
                         <span>EST. VALUE:</span>
-                        <span>${total}.00</span>
+                        <span>${(createdBooking?.estimatedTotal ?? total).toFixed(2)}</span>
                       </div>
                     </div>
                   </div>
@@ -1190,6 +1644,10 @@ export default function BookingWizard({
                       setClientEmail('');
                       setClientPhone('');
                       setAdditionalNotes('');
+                      setAppliedReferral(null);
+                      setReferralInput('');
+                      setReferralError(null);
+                      setApplyTravelCredit(false);
                       setCreatedBooking(null);
                     }}
                     className="btn-gilded-gold px-7 py-3 text-xs uppercase min-h-[44px]"
@@ -1219,11 +1677,22 @@ export default function BookingWizard({
                 {step === 4 ? (
                   <button
                     type="submit"
-                    disabled={!isStepValid()}
+                    disabled={!isStepValid() || authSubmitting}
                     className="btn-enamel-red flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-bold uppercase tracking-[0.14em] min-h-[44px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
-                    {isForcedInquiry ? 'Confirm Inquiry Request' : 'Confirm Booking'}
-                    <ChevronRight className="w-4 h-4" />
+                    {authSubmitting ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Submitting...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>
+                          {isForcedInquiry ? 'Confirm Inquiry Request' : 'Confirm Booking'}
+                        </span>
+                        <ChevronRight className="w-4 h-4" />
+                      </>
+                    )}
                   </button>
                 ) : (
                   <button

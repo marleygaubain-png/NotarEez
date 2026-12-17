@@ -67,6 +67,12 @@ export function MeetNotaryTab({ onNavigate }: MeetNotaryTabProps) {
               </div>
 
               <div className="grid grid-cols-1 gap-2.5 text-left text-xs">
+                <div className="flex items-center gap-3 p-3 rounded-xl bg-primary/15 border border-primary/50">
+                  <Award className="w-4 h-4 text-primary-light shrink-0" aria-hidden="true" />
+                  <span className="text-primary-light font-bold">
+                    NNA Certified Notary Signing Agent &amp; Background Screened
+                  </span>
+                </div>
                 <div className="flex items-center gap-3 p-3 rounded-xl bg-white/5 border border-primary/25">
                   <ShieldCheck className="w-4 h-4 text-primary-light shrink-0" aria-hidden="true" />
                   <span className="text-on-secondary font-medium">{brand.leadNotaryCredentials}</span>

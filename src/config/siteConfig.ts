@@ -1,5 +1,4 @@
 import { NOTARY_SERVICES, TRAVEL_BRACKETS, TRAVEL_OPTIONS } from '../types';
-import notaryLogoImg from '../assets/images/notary_logo_1785623795805.jpg';
 
 export type CustomerTabKey =
   | 'home'
@@ -129,23 +128,23 @@ export const siteConfig = {
     serviceCategory: 'Central Florida Commissioned Mobile Notary',
     serviceNoun: 'mobile notarization',
     serviceNounPlural: 'mobile notarizations',
-    logoUrl: notaryLogoImg,
-    faviconUrl: '/favicon.svg',
+    logoUrl: '/assets/aistudio/Gemini_Generated_Image_1eecddad95dd2b62_f33fd82c.png',
+    faviconUrl: '/assets/aistudio/Gemini_Generated_Image_1eecddad95dd2b62_f33fd82c.png',
     introVideoUrl: '/assets/aistudio/gemini_generated_video_434f7ed6_946eb1f4.mp4',
     enableIntroVideo: true,
     phoneDisplay: '407-864-0625',
     phoneFormatted: '(407) 864-0625',
     phoneHref: 'tel:4078640625',
-    phoneLabel: 'Call or Text',
-    phoneSubtext: 'Direct Mobile Dispatch · Same-Day & After-Hours Available',
+    phoneLabel: 'Direct Line',
+    phoneSubtext: 'Email & Website Push Updates · Urgent Call Support',
     email: 'notareezsigning@gmail.com',
     leadNotaryName: 'Georgina Aubain',
-    leadNotaryTitle: 'Owner & Florida Commissioned Notary Public',
-    leadNotaryCredentials: 'Commissioned · Bonded · E&O Insured · Chapter 117 Compliant',
+    leadNotaryTitle: 'Owner, Florida Commissioned Notary Public & NNA Certified Notary Signing Agent',
+    leadNotaryCredentials: 'NNA Certified & Background Screened · Bonded · E&O Insured · Ch. 117 Compliant',
     leadNotaryStats: 'Serving Central Florida · Anywhere · Anytime',
     leadNotaryBio: [
-      "Hi, I'm Georgina Aubain, Owner of NotarEez Signing Services. As a dedicated Florida Mobile Notary Public, I understand that legal, real estate, and financial transactions can be stressful.",
-      'My absolute priority is delivering seamless, stress-free, and legally compliant notarizations on your schedule. Whether you need an urgent power of attorney, an affidavit notarized at the hospital, a travel consent document, or a marriage ceremony solemnized, I am here to help.',
+      "Hi, I'm Georgina Aubain, Owner of NotarEez Signing Services. As a Florida Commissioned Mobile Notary Public and NNA Certified & Background Screened Notary Signing Agent, I understand that real estate closings, legal documents, and financial transactions require precision and calm guidance.",
+      'My absolute priority is delivering seamless, stress-free, and legally compliant notarizations on your schedule. Whether you need a title closing package, refinance, HELOC, power of attorney, hospital bedside affidavit, or a marriage ceremony solemnized, I am here to help.',
       'We come directly to your home, corporate office, hospital bedside, or nursing home with patience, care, and respect—following Chapter 117 of the Florida Statutes on every single signature.',
     ],
     statuteNotice:
@@ -224,7 +223,7 @@ export const siteConfig = {
     testimonialsLabel: 'Reviews & Info',
     primaryCtaLabel: 'Book Online Now',
     secondaryCtaLabel: 'View Statutory Rates',
-    accountLabel: 'My Appointments',
+    accountLabel: 'My Account',
   },
 
   hero: {
@@ -235,8 +234,9 @@ export const siteConfig = {
       'Sealing Your Most Important Moments with Care and Confidence. Commissioned, bonded, and insured mobile notary services delivered directly to your home, office, hospital room, or nursing home across Central Florida.',
     trustBadges: [
       'Florida Ch. 117 Compliant',
-      'Bonded & E&O Insured',
-      'Same-Day & After-Hours',
+      'NNA Certified & Background Screened',
+      'Bonded',
+      'E&O Insured',
     ],
     proofStats: [
       { value: '$10 / $30', label: 'FL Statutory Rates' },
@@ -283,7 +283,7 @@ export const siteConfig = {
         'Powers of Attorney, Advance Healthcare Directives, Wills & Affidavits',
         'Patient, respectful verification tailored for seniors and recovering patients',
         'Flexible urgent, after-hours, and weekend scheduling via direct inquiry',
-        'Direct coordination with family members or care coordinators by text/phone',
+        'Direct coordination with family members or care coordinators via email & portal messaging',
       ],
       footnote:
         'Signer must be alert, willing, and able to communicate directly with the notary, with valid government-issued photo ID per Florida law.',
@@ -374,7 +374,7 @@ export const siteConfig = {
       {
         question: 'Are same-day, evening, or weekend appointments available?',
         answer:
-          'Yes. Standard weekday slots (Mon–Fri, 8:00 AM–6:00 PM) when Georgina is available can be booked online immediately. After-hours, weekend, or special-schedule slots are submitted as priority inquiries so Georgina can text or call you right back to confirm timing and travel.',
+          'Yes. Standard weekday slots (Mon–Fri, 8:00 AM–6:00 PM) when Georgina is available can be booked online immediately. After-hours, weekend, or special-schedule slots are submitted as priority inquiries (with your client account login) so Georgina can confirm timing and travel directly via email, live portal chat, and website push notifications.',
       },
       {
         question: 'Can a notary give legal advice or tell me which document I need?',
@@ -478,7 +478,7 @@ export const siteConfig = {
       serviceType: 'Acknowledgment — Real Estate Deed',
       rating: 5,
       comment:
-        'Punctual, clear about Florida statutory rates and travel fees upfront via text, and met us right at our conference room during lunch. Truly notarizing made easy.',
+        'Punctual, clear about Florida statutory rates and travel fees upfront via email, and met us right at our conference room during lunch. Truly notarizing made easy.',
       createdAt: '2026-10-02T18:30:00.000Z',
       verified: true,
     },
