@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NOTARY_SERVICES, TRAVEL_OPTIONS, TRAVEL_BRACKETS, Booking, ContactInquiry, WeeklySchedule, ALL_TIME_SLOTS, isTypicalWorkingHour } from '../types';
+import type { BookingPrefill } from '../config/siteConfig';
 import { 
   Calendar as CalendarIcon, Clock, MapPin, User, Mail, Phone, 
   ChevronRight, ChevronLeft, CheckCircle2, AlertCircle, 
@@ -11,9 +12,17 @@ interface BookingWizardProps {
   onBookingCreated: (booking: Booking) => void;
   onInquiryCreated: (inquiry: ContactInquiry) => void;
   schedule: WeeklySchedule;
+  initialPrefill?: BookingPrefill | null;
+  onClearPrefill?: () => void;
 }
 
-export default function BookingWizard({ onBookingCreated, onInquiryCreated, schedule }: BookingWizardProps) {
+export default function BookingWizard({
+  onBookingCreated,
+  onInquiryCreated,
+  schedule,
+  initialPrefill,
+  onClearPrefill,
+}: BookingWizardProps) {
   const [step, setStep] = useState(1);
   
   // Step 1: Service & Quantity & Location Type
@@ -41,6 +50,27 @@ export default function BookingWizard({ onBookingCreated, onInquiryCreated, sche
 
   // Step 5: Success State
   const [createdBooking, setCreatedBooking] = useState<Booking | null>(null);
+
+  // Sync quick-schedule / package / saved-profile prefill into wizard state
+  useEffect(() => {
+    if (!initialPrefill) return;
+    if (initialPrefill.serviceId) setSelectedServiceId(initialPrefill.serviceId);
+    if (typeof initialPrefill.quantity === 'number' && initialPrefill.quantity >= 1) {
+      setQuantity(initialPrefill.quantity);
+    }
+    if (initialPrefill.locationType) setLocationType(initialPrefill.locationType);
+    if (initialPrefill.streetAddress !== undefined) setStreetAddress(initialPrefill.streetAddress);
+    if (initialPrefill.city !== undefined) setCity(initialPrefill.city);
+    if (initialPrefill.zipCode !== undefined) setZipCode(initialPrefill.zipCode);
+    if (initialPrefill.distanceBracketId) setDistanceBracketId(initialPrefill.distanceBracketId);
+    if (initialPrefill.clientName !== undefined) setClientName(initialPrefill.clientName);
+    if (initialPrefill.clientEmail !== undefined) setClientEmail(initialPrefill.clientEmail);
+    if (initialPrefill.clientPhone !== undefined) setClientPhone(initialPrefill.clientPhone);
+    if (initialPrefill.additionalNotes !== undefined) setAdditionalNotes(initialPrefill.additionalNotes);
+    setCreatedBooking(null);
+    setStep(1);
+    onClearPrefill?.();
+  }, [initialPrefill, onClearPrefill]);
 
   // Weekly Work Schedule checks for Instant Booking vs Forced Inquiry
   const getDayOfWeek = (dateStr: string) => {
@@ -270,28 +300,29 @@ export default function BookingWizard({ onBookingCreated, onInquiryCreated, sche
   };
 
   return (
-    <section id="booking-section" className="bg-[#FAF8F3] text-[#1E242B]">
+    <section id="booking-section" className="tab-panel-active bg-background text-text-primary">
       
-      {/* Executive Midnight Header Band */}
-      <div className="bg-midnight-hero text-[#F7F4EC] py-14 px-4 md:px-8 border-b border-[#C8A45D]/40">
+      {/* Executive Obsidian Header Band */}
+      <div className="hero-bg text-on-secondary py-14 px-4 md:px-8 border-b border-primary/40">
         <div className="max-w-4xl mx-auto text-center">
-          <div className="inline-flex items-center gap-2 text-[#EAD196] text-xs font-semibold uppercase tracking-[0.2em] mb-3">
-            <CalendarIcon className="w-3.5 h-3.5 text-[#C8A45D]" />
+          <div className="inline-flex items-center gap-2 text-primary-light text-xs font-semibold uppercase tracking-[0.2em] mb-3">
+            <CalendarIcon className="w-3.5 h-3.5 text-primary-light" />
             <span>Book Georgina Online</span>
           </div>
-          <h2 className="heading-gold-foil text-3xl sm:text-5xl font-bold mb-3 [text-wrap:balance]">
+          <h2 className="font-slab heading-gold-foil text-3xl sm:text-5xl font-bold mb-3 [text-wrap:balance]">
             Schedule a Notarization
           </h2>
           <div className="divider-art-deco max-w-xs mx-auto mb-4" />
-          <p className="text-[#CFD5DF] text-sm max-w-xl mx-auto leading-relaxed">
+          <p className="text-chrome-light text-sm max-w-xl mx-auto leading-relaxed">
             Choose your services, calculate travel distance, select a convenient date, and secure your appointment in less than 2 minutes.
           </p>
         </div>
       </div>
+      <div className="chrome-divider" />
 
-      {/* Booking Certificate Container on Legal Vellum Ivory */}
+      {/* Booking Certificate Container on Warm Parchment */}
       <div className="max-w-4xl mx-auto py-12 md:py-16 px-4 md:px-8">
-        <div className="card-notary-gilded overflow-hidden">
+        <div className="card-chrome-enamel rounded-2xl overflow-hidden">
           
           {/* Step Progress Bar (Midnight Notary Ink Header Strip) */}
           {step < 5 && (
@@ -1066,7 +1097,7 @@ export default function BookingWizard({ onBookingCreated, onInquiryCreated, sche
                   <button
                     type="submit"
                     disabled={!isStepValid()}
-                    className="btn-gilded-gold flex items-center gap-2 px-6 py-3 text-xs uppercase min-h-[44px]"
+                    className="btn-enamel-red flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-bold uppercase tracking-[0.14em] min-h-[44px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     {isForcedInquiry ? 'Confirm Inquiry Request' : 'Confirm Booking'}
                     <ChevronRight className="w-4 h-4" />
@@ -1076,7 +1107,7 @@ export default function BookingWizard({ onBookingCreated, onInquiryCreated, sche
                     type="button"
                     onClick={handleNext}
                     disabled={!isStepValid()}
-                    className="btn-gilded-gold flex items-center gap-2 px-6 py-3 text-xs uppercase min-h-[44px]"
+                    className="btn-enamel-red flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-bold uppercase tracking-[0.14em] min-h-[44px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     Continue <ChevronRight className="w-4 h-4" />
                   </button>

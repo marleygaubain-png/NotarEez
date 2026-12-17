@@ -1,0 +1,995 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Bell,
+  CalendarCheck,
+  Car,
+  ChevronDown,
+  ExternalLink,
+  Gift,
+  LogIn,
+  MapPin,
+  Menu,
+  MessageSquareHeart,
+  PhoneCall,
+  Sparkles,
+  UserCircle2,
+  UserPlus,
+  Wrench,
+  X,
+} from 'lucide-react';
+import type {
+  CustomerNotification,
+  LoyaltyMember,
+  SiteBranding,
+  TabKey,
+} from '../types/booking';
+import { siteConfig } from '../config/siteConfig';
+import {
+  BUSINESS_PHONE_DISPLAY,
+  BUSINESS_PHONE_HREF,
+  GOOGLE_REVIEWS_URL,
+} from '../utils/constants';
+import { formatRelativeTime } from '../utils/bookingLogic';
+import { BrandLogo } from './BrandLogo';
+
+export type NavDropdownKey = 'home' | 'services' | 'book' | 'testimonials' | 'account';
+export type AccountNavIntent = 'login' | 'signup' | 'garage' | 'appointments' | 'rewards';
+export type BookNavIntent = 'schedule' | 'quote';
+export type HomeSectionId = 'overview' | 'why-choose-us' | 'current-specials';
+
+export interface NavigateOptions {
+  section?: HomeSectionId;
+  accountIntent?: AccountNavIntent;
+  bookIntent?: BookNavIntent;
+}
+
+interface HeaderProps {
+  activeTab: TabKey;
+  siteBranding: SiteBranding;
+  loyaltyMember: LoyaltyMember | null;
+  isSignedIn: boolean;
+  onNavigate: (tab: TabKey, options?: NavigateOptions) => void;
+  notifications: CustomerNotification[];
+  hasPendingQuote: boolean;
+  browserNotifPermission: NotificationPermission | 'unsupported';
+  onRequestBrowserAlerts: () => void;
+  onMarkAllRead: () => void;
+  onClearNotifs: () => void;
+  onSelectNotification: (notif: CustomerNotification) => void;
+  liveBanner: { appointmentId: string; title: string; sub: string } | null;
+  onReviewBanner: () => void;
+  onDismissBanner: () => void;
+}
+
+export function Header({
+  activeTab,
+  siteBranding,
+  loyaltyMember,
+  isSignedIn,
+  onNavigate,
+  notifications,
+  hasPendingQuote,
+  browserNotifPermission,
+  onRequestBrowserAlerts,
+  onMarkAllRead,
+  onClearNotifs,
+  onSelectNotification,
+  liveBanner,
+  onReviewBanner,
+  onDismissBanner,
+}: HeaderProps) {
+  const [openMenu, setOpenMenu] = useState<NavDropdownKey | null>(null);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileExpanded, setMobileExpanded] = useState<NavDropdownKey | null>(null);
+
+  const headerRef = useRef<HTMLElement | null>(null);
+  const unreadCount = notifications.filter((n) => n.unread).length;
+  const { brand, navigation, bookingRules, serviceArea, packages } = siteConfig;
+  const loyaltyEnabled = bookingRules.features.enableLoyaltyProgram;
+  const savedProfilesEnabled = bookingRules.features.enableSavedProfiles;
+  const hasUnlockedReward = Boolean(
+    loyaltyEnabled && loyaltyMember && loyaltyMember.availableRewards > 0
+  );
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (headerRef.current && !headerRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+        setNotifOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenMenu(null);
+        setNotifOpen(false);
+        setMobileMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, []);
+
+  const toggleMenu = (key: NavDropdownKey) => {
+    setNotifOpen(false);
+    setOpenMenu((prev) => (prev === key ? null : key));
+  };
+
+  const handleNavClick = (tab: TabKey, options?: NavigateOptions) => {
+    setOpenMenu(null);
+    setNotifOpen(false);
+    setMobileMenuOpen(false);
+    setMobileExpanded(null);
+    onNavigate(tab, options);
+  };
+
+  const isServicesActive = activeTab === 'services' || activeTab === 'service-area';
+  const packagePreviewNames = packages
+    .slice(0, 2)
+    .map((p) => p.name)
+    .join(', ');
+
+  return (
+    <header
+      ref={headerRef}
+      className="sticky top-0 z-40 navy-enamel-bar text-on-secondary border-b-2 border-chrome/50 shadow-xl"
+    >
+      <div className="h-1.5 enamel-red-stripe" />
+
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between gap-3 h-16 sm:h-[74px]">
+          {/* LEFT: Brand Emblem linking to Home */}
+          <button
+            type="button"
+            onClick={() => handleNavClick('home', { section: 'overview' })}
+            className="flex items-center gap-2.5 sm:gap-3 group text-left min-w-0 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg py-1"
+            aria-label={`${brand.fullName} Home`}
+          >
+            <BrandLogo
+              variant="dark-surface"
+              customLogoUrl={siteBranding.logoDataUrl}
+              className="h-11 w-11 sm:h-14 sm:w-14 shrink-0 transition-transform duration-150 group-hover:scale-105"
+            />
+            <div className="min-w-0">
+              <span className="block font-slab font-black text-[14px] sm:text-[17px] tracking-wide text-on-secondary leading-none whitespace-nowrap drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]">
+                {brand.name.toUpperCase()}{' '}
+                {brand.legalSuffix && (
+                  <span className="text-primary-light">{brand.legalSuffix}</span>
+                )}
+              </span>
+              <span className="hidden sm:block font-condensed text-[11px] font-bold uppercase tracking-[0.14em] text-chrome-light/90 mt-1">
+                {brand.tagline}
+              </span>
+            </div>
+          </button>
+
+          {/* CENTER: 4 Main Navigation Tabs with dropdown menus */}
+          <nav aria-label="Main Navigation" className="hidden lg:flex items-center gap-1">
+            {/* 1. HOME DROPDOWN */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => toggleMenu('home')}
+                aria-expanded={openMenu === 'home'}
+                aria-haspopup="menu"
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-bold transition-colors ${
+                  activeTab === 'home' || openMenu === 'home'
+                    ? 'bg-secondary-light text-on-secondary ring-1 ring-surface/20'
+                    : 'text-on-secondary/80 hover:text-on-secondary hover:bg-secondary-light'
+                }`}
+              >
+                <span>{navigation.homeLabel}</span>
+                <ChevronDown
+                  className={`w-4 h-4 text-chrome transition-transform duration-150 ${
+                    openMenu === 'home' ? 'rotate-180 text-primary-light' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {openMenu === 'home' && (
+                <div
+                  role="menu"
+                  aria-label={`${navigation.homeLabel} menu`}
+                  className="absolute left-0 mt-2 w-60 card-chrome-enamel text-text-primary py-1.5 z-50 overflow-hidden"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleNavClick('home', { section: 'overview' })}
+                    className="w-full text-left px-4 py-2.5 hover:bg-surface-muted transition-colors flex flex-col"
+                  >
+                    <span className="text-sm font-bold text-text-primary">Overview</span>
+                    <span className="text-xs text-text-secondary">
+                      Quick booking selector &amp; mobile service highlights
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleNavClick('home', { section: 'why-choose-us' })}
+                    className="w-full text-left px-4 py-2.5 hover:bg-surface-muted transition-colors flex flex-col"
+                  >
+                    <span className="text-sm font-bold text-text-primary">
+                      {navigation.howItWorksLabel}
+                    </span>
+                    <span className="text-xs text-text-secondary">
+                      Certified on-site service &amp; zero waiting rooms
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleNavClick('home', { section: 'current-specials' })}
+                    className="w-full text-left px-4 py-2.5 hover:bg-surface-muted transition-colors flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <span className="block text-sm font-bold text-text-primary">
+                        Current Specials
+                      </span>
+                      <span className="block text-xs text-text-secondary">
+                        {loyaltyEnabled
+                          ? `$${bookingRules.loyalty.rewardCreditUsd} rewards & add-on perks`
+                          : 'Transparent flat-rate packages & add-ons'}
+                      </span>
+                    </div>
+                    <Sparkles className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* 2. SERVICES & PRICING DROPDOWN */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => toggleMenu('services')}
+                aria-expanded={openMenu === 'services'}
+                aria-haspopup="menu"
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-bold transition-colors ${
+                  isServicesActive || openMenu === 'services'
+                    ? 'bg-secondary-light text-on-secondary ring-1 ring-surface/20'
+                    : 'text-on-secondary/80 hover:text-on-secondary hover:bg-secondary-light'
+                }`}
+              >
+                <span>{navigation.servicesLabel}</span>
+                <ChevronDown
+                  className={`w-4 h-4 text-chrome transition-transform duration-150 ${
+                    openMenu === 'services' ? 'rotate-180 text-primary-light' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {openMenu === 'services' && (
+                <div
+                  role="menu"
+                  aria-label="Services and Pricing menu"
+                  className="absolute left-0 mt-2 w-72 card-chrome-enamel text-text-primary py-1.5 z-50 overflow-hidden"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleNavClick('services')}
+                    className="w-full text-left px-4 py-2.5 hover:bg-surface-muted transition-colors flex items-center gap-3"
+                  >
+                    <Wrench className="w-4 h-4 text-text-primary shrink-0" aria-hidden="true" />
+                    <div>
+                      <span className="block text-sm font-bold text-text-primary">
+                        Service Packages
+                      </span>
+                      <span className="block text-xs text-text-secondary">
+                        {packagePreviewNames} &amp; add-ons
+                      </span>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleNavClick('service-area')}
+                    className="w-full text-left px-4 py-2.5 hover:bg-surface-muted transition-colors flex items-center gap-3"
+                  >
+                    <MapPin className="w-4 h-4 text-text-primary shrink-0" aria-hidden="true" />
+                    <div>
+                      <span className="block text-sm font-bold text-text-primary">
+                        Serviceable Area
+                      </span>
+                      <span className="block text-xs text-text-secondary">
+                        {serviceArea.freeRadiusMiles}-mi free zone &amp;{' '}
+                        {serviceArea.maxStandardRadiusMiles}-mi coverage
+                      </span>
+                    </div>
+                  </button>
+                  <div className="my-1.5 border-t border-border-theme" />
+                  <div className="px-2.5 pb-1.5 pt-0.5">
+                    <a
+                      role="menuitem"
+                      href={BUSINESS_PHONE_HREF}
+                      onClick={() => setOpenMenu(null)}
+                      className="w-full text-left px-3.5 py-2.5 rounded-xl btn-enamel-red flex items-center gap-3"
+                    >
+                      <PhoneCall className="w-4 h-4 text-on-primary shrink-0" aria-hidden="true" />
+                      <div>
+                        <span className="block text-xs sm:text-sm font-extrabold text-on-primary tabular-nums">
+                          {brand.phoneLabel}: {BUSINESS_PHONE_DISPLAY}
+                        </span>
+                        <span className="block text-[11px] font-medium text-on-primary/85">
+                          {brand.phoneSubtext}
+                        </span>
+                      </div>
+                    </a>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* 3. BOOK ONLINE DROPDOWN */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => toggleMenu('book')}
+                aria-expanded={openMenu === 'book'}
+                aria-haspopup="menu"
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-extrabold uppercase btn-enamel-red ${
+                  activeTab === 'book-now' || openMenu === 'book'
+                    ? 'ring-2 ring-surface/40'
+                    : ''
+                }`}
+              >
+                <span>{navigation.bookNowLabel}</span>
+                <ChevronDown
+                  className={`w-4 h-4 text-on-primary/90 transition-transform duration-150 ${
+                    openMenu === 'book' ? 'rotate-180' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {openMenu === 'book' && (
+                <div
+                  role="menu"
+                  aria-label="Book Online menu"
+                  className="absolute left-0 mt-2 w-64 card-chrome-enamel text-text-primary py-1.5 z-50 overflow-hidden"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleNavClick('book-now', { bookIntent: 'schedule' })}
+                    className="w-full text-left px-4 py-2.5 hover:bg-surface-muted transition-colors flex flex-col"
+                  >
+                    <span className="text-sm font-bold text-text-primary">
+                      Schedule Appointment
+                    </span>
+                    <span className="text-xs text-text-secondary">
+                      Pick your package, preferences, and arrival window
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleNavClick('book-now', { bookIntent: 'quote' })}
+                    className="w-full text-left px-4 py-2.5 hover:bg-surface-muted transition-colors flex flex-col"
+                  >
+                    <span className="text-sm font-bold text-text-primary">Request a Quote</span>
+                    <span className="text-xs text-text-secondary">
+                      Get an itemized upfront estimate with zero obligation
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleNavClick('account', { accountIntent: 'appointments' })}
+                    className="w-full text-left px-4 py-2.5 hover:bg-surface-muted transition-colors flex flex-col"
+                  >
+                    <span className="text-sm font-bold text-text-primary">
+                      Check Appointment Status
+                    </span>
+                    <span className="text-xs text-text-secondary">
+                      Confirm quotes, adjust items, or reschedule
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* 4. TESTIMONIALS DROPDOWN */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => toggleMenu('testimonials')}
+                aria-expanded={openMenu === 'testimonials'}
+                aria-haspopup="menu"
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-bold transition-colors ${
+                  activeTab === 'testimonials' || openMenu === 'testimonials'
+                    ? 'bg-secondary-light text-on-secondary ring-1 ring-surface/20'
+                    : 'text-on-secondary/80 hover:text-on-secondary hover:bg-secondary-light'
+                }`}
+              >
+                <span>{navigation.testimonialsLabel}</span>
+                <ChevronDown
+                  className={`w-4 h-4 text-chrome transition-transform duration-150 ${
+                    openMenu === 'testimonials' ? 'rotate-180 text-primary-light' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {openMenu === 'testimonials' && (
+                <div
+                  role="menu"
+                  aria-label="Testimonials menu"
+                  className="absolute left-0 mt-2 w-64 card-chrome-enamel text-text-primary py-1.5 z-50 overflow-hidden"
+                >
+                  {GOOGLE_REVIEWS_URL && (
+                    <a
+                      role="menuitem"
+                      href={GOOGLE_REVIEWS_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setOpenMenu(null)}
+                      className="w-full text-left px-4 py-2.5 hover:bg-surface-muted transition-colors flex items-center justify-between gap-2"
+                    >
+                      <div>
+                        <span className="block text-sm font-bold text-text-primary">
+                          Google Reviews
+                        </span>
+                        <span className="block text-xs text-text-secondary">
+                          View &amp; post on our Google Business Profile
+                        </span>
+                      </div>
+                      <ExternalLink
+                        className="w-4 h-4 text-text-secondary shrink-0"
+                        aria-hidden="true"
+                      />
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleNavClick('testimonials')}
+                    className="w-full text-left px-4 py-2.5 hover:bg-surface-muted transition-colors flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <span className="block text-sm font-bold text-text-primary">
+                        Website Reviews
+                      </span>
+                      <span className="block text-xs text-text-secondary">
+                        Read &amp; submit reviews right here (no Google needed)
+                      </span>
+                    </div>
+                    <MessageSquareHeart
+                      className="w-4 h-4 text-primary shrink-0"
+                      aria-hidden="true"
+                    />
+                  </button>
+                </div>
+              )}
+            </div>
+          </nav>
+
+          {/* FAR RIGHT: Alerts Bell + My Account + Mobile Menu */}
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Notifications Bell */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  setNotifOpen((o) => !o);
+                }}
+                className="relative p-2 rounded-lg border border-charcoal-border bg-secondary-light hover:bg-secondary-hover text-on-secondary/85 hover:text-on-secondary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                aria-label="Quote and Appointment Notifications"
+                aria-expanded={notifOpen}
+              >
+                <Bell className="w-4 h-4 sm:w-[18px] sm:h-[18px]" aria-hidden="true" />
+                {unreadCount > 0 && (
+                  <span className="absolute -top-1.5 -right-1.5 min-w-[19px] h-[19px] px-1 rounded-full bg-primary text-on-primary text-[10px] font-extrabold flex items-center justify-center shadow border border-secondary tabular-nums">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
+                )}
+              </button>
+
+              {notifOpen && (
+                <div className="absolute right-0 mt-2.5 w-[calc(100vw-1.5rem)] max-w-sm sm:w-96 card-chrome-enamel text-text-primary overflow-hidden z-50">
+                  <div className="navy-enamel-bar text-on-secondary px-4 py-3 flex items-center justify-between border-b-2 border-primary">
+                    <div>
+                      <h3 className="font-slab font-bold text-sm">Quote &amp; Status Alerts</h3>
+                      <p className="text-[11px] text-chrome-light">
+                        Real-time updates for your appointments
+                      </p>
+                    </div>
+                    {notifications.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={onMarkAllRead}
+                        className="text-[11px] font-semibold text-primary-light hover:text-on-secondary underline"
+                      >
+                        Mark all read
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="bg-surface-muted px-4 py-2.5 border-b border-border-theme flex items-center justify-between gap-2">
+                    <span className="text-xs text-text-secondary font-medium">
+                      {browserNotifPermission === 'granted'
+                        ? 'Browser notifications enabled'
+                        : browserNotifPermission === 'denied'
+                          ? 'Using live banner & bell alerts'
+                          : 'Get instant alerts when your quote is ready'}
+                    </span>
+                    {browserNotifPermission === 'default' && (
+                      <button
+                        type="button"
+                        onClick={onRequestBrowserAlerts}
+                        className="bg-secondary hover:bg-primary text-on-secondary text-[11px] font-bold px-2.5 py-1.5 rounded-lg whitespace-nowrap transition-colors"
+                      >
+                        Enable Alerts
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="max-h-72 overflow-y-auto divide-y divide-border-theme">
+                    {notifications.length === 0 ? (
+                      <div className="p-6 text-center">
+                        <p className="text-sm font-bold text-text-primary">No quote alerts yet</p>
+                        <p className="text-xs text-text-secondary mt-1">
+                          As soon as your custom quote is updated, you will see an alert right here
+                          so you can Confirm or Decline.
+                        </p>
+                      </div>
+                    ) : (
+                      notifications.map((n) => (
+                        <button
+                          key={n.id}
+                          type="button"
+                          onClick={() => {
+                            setNotifOpen(false);
+                            onSelectNotification(n);
+                          }}
+                          className={`w-full text-left px-4 py-3 hover:bg-surface-muted transition-colors flex items-start gap-3 ${
+                            n.unread ? 'bg-primary/5' : 'bg-surface'
+                          }`}
+                        >
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-extrabold text-text-primary truncate">
+                                {n.title}
+                              </span>
+                              <span className="text-[10px] text-text-secondary shrink-0">
+                                {formatRelativeTime(n.timestamp)}
+                              </span>
+                            </div>
+                            <p className="text-xs text-text-secondary mt-0.5 leading-snug">
+                              {n.message}
+                            </p>
+                            {n.type === 'quote' && (
+                              <span className="inline-block mt-1.5 text-[11px] font-bold text-primary">
+                                Tap to Confirm or Decline →
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="bg-background px-4 py-2.5 border-t border-border-theme flex items-center justify-between text-xs">
+                    <button
+                      type="button"
+                      onClick={() => handleNavClick('account', { accountIntent: 'appointments' })}
+                      className="font-bold text-text-primary hover:text-primary"
+                    >
+                      Go to {navigation.accountLabel} →
+                    </button>
+                    {notifications.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={onClearNotifs}
+                        className="text-text-secondary hover:text-text-primary font-medium"
+                      >
+                        Clear list
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* FAR RIGHT: My Account Dropdown */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => toggleMenu('account')}
+                aria-expanded={openMenu === 'account'}
+                aria-haspopup="menu"
+                aria-label={navigation.accountLabel}
+                className={`inline-flex items-center gap-2 px-3 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold border transition-colors ${
+                  activeTab === 'account' || openMenu === 'account'
+                    ? 'bg-surface text-text-primary border-surface shadow-sm'
+                    : 'bg-secondary-light border-charcoal-border text-on-secondary hover:border-chrome'
+                }`}
+              >
+                <UserCircle2
+                  className={`w-4 h-4 shrink-0 ${
+                    activeTab === 'account' || openMenu === 'account'
+                      ? 'text-primary'
+                      : 'text-primary-light'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="hidden sm:inline">{navigation.accountLabel}</span>
+                {hasPendingQuote && (
+                  <span className="px-1.5 py-0.5 rounded bg-primary text-on-primary text-[10px] font-extrabold leading-none">
+                    Quote
+                  </span>
+                )}
+                {!hasPendingQuote && hasUnlockedReward && (
+                  <span className="px-1.5 py-0.5 rounded bg-success text-on-primary text-[10px] font-extrabold leading-none">
+                    ${bookingRules.loyalty.rewardCreditUsd}
+                  </span>
+                )}
+                <ChevronDown
+                  className={`w-3.5 h-3.5 hidden sm:inline transition-transform duration-150 ${
+                    openMenu === 'account' ? 'rotate-180' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {openMenu === 'account' && (
+                <div
+                  role="menu"
+                  aria-label="My Account menu"
+                  className="absolute right-0 mt-2 w-64 card-chrome-enamel text-text-primary py-1.5 z-50 overflow-hidden"
+                >
+                  {isSignedIn && loyaltyMember ? (
+                    <div className="px-4 py-2.5 border-b border-border-theme bg-surface-muted/80">
+                      <p className="text-xs font-extrabold text-text-primary truncate">
+                        {loyaltyMember.name}
+                      </p>
+                      <p className="text-[11px] text-text-secondary truncate">
+                        {loyaltyMember.email}
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => handleNavClick('account', { accountIntent: 'login' })}
+                        className="w-full text-left px-4 py-2.5 hover:bg-surface-muted transition-colors flex items-center gap-3"
+                      >
+                        <LogIn className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
+                        <div>
+                          <span className="block text-sm font-bold text-text-primary">Login</span>
+                          <span className="block text-xs text-text-secondary">
+                            Access quotes, bookings &amp; rewards
+                          </span>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => handleNavClick('account', { accountIntent: 'signup' })}
+                        className="w-full text-left px-4 py-2.5 hover:bg-surface-muted transition-colors flex items-center gap-3"
+                      >
+                        <UserPlus
+                          className="w-4 h-4 text-text-primary shrink-0"
+                          aria-hidden="true"
+                        />
+                        <div>
+                          <span className="block text-sm font-bold text-text-primary">Sign Up</span>
+                          <span className="block text-xs text-text-secondary">
+                            Create a free account
+                            {loyaltyEnabled
+                              ? ` & earn $${bookingRules.loyalty.rewardCreditUsd} rewards`
+                              : ''}
+                          </span>
+                        </div>
+                      </button>
+                      <div className="my-1 border-t border-border-theme" />
+                    </>
+                  )}
+
+                  {savedProfilesEnabled && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleNavClick('account', { accountIntent: 'garage' })}
+                      className="w-full text-left px-4 py-2.5 hover:bg-surface-muted transition-colors flex items-center gap-3"
+                    >
+                      <Car className="w-4 h-4 text-text-primary shrink-0" aria-hidden="true" />
+                      <div>
+                        <span className="block text-sm font-bold text-text-primary">
+                          Saved Vehicles
+                        </span>
+                        <span className="block text-xs text-text-secondary">
+                          Manage saved details for 1-tap booking
+                        </span>
+                      </div>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleNavClick('account', { accountIntent: 'appointments' })}
+                    className="w-full text-left px-4 py-2.5 hover:bg-surface-muted transition-colors flex items-center gap-3"
+                  >
+                    <CalendarCheck
+                      className="w-4 h-4 text-text-primary shrink-0"
+                      aria-hidden="true"
+                    />
+                    <div>
+                      <span className="block text-sm font-bold text-text-primary">
+                        My Appointments
+                      </span>
+                      <span className="block text-xs text-text-secondary">
+                        Track status, confirm quotes &amp; reschedule
+                      </span>
+                    </div>
+                  </button>
+
+                  {loyaltyEnabled && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleNavClick('account', { accountIntent: 'rewards' })}
+                      className="w-full text-left px-4 py-2.5 hover:bg-surface-muted transition-colors flex items-center gap-3"
+                    >
+                      <Gift className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
+                      <div>
+                        <span className="block text-sm font-bold text-text-primary">
+                          {brand.loyaltyProgramName}
+                        </span>
+                        <span className="block text-xs text-text-secondary">
+                          ${bookingRules.loyalty.rewardCreditUsd} off every{' '}
+                          {bookingRules.loyalty.stampsPerReward + 1}th visit + $
+                          {bookingRules.loyalty.referralDiscountUsd} referrals
+                        </span>
+                      </div>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Mobile Hamburger Toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                setOpenMenu(null);
+                setNotifOpen(false);
+                setMobileMenuOpen((prev) => !prev);
+              }}
+              className="lg:hidden p-2 rounded-lg border border-charcoal-border bg-secondary-light hover:bg-secondary-hover text-on-secondary transition-colors"
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileMenuOpen}
+            >
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* MOBILE DRAWER MENU */}
+      {mobileMenuOpen && (
+        <nav
+          aria-label="Mobile Navigation"
+          className="lg:hidden bg-secondary-light border-t border-charcoal-border px-4 py-3 space-y-2 max-h-[80vh] overflow-y-auto"
+        >
+          {/* Mobile Home */}
+          <div className="rounded-xl border border-charcoal-border overflow-hidden bg-secondary/70">
+            <button
+              type="button"
+              onClick={() => setMobileExpanded((prev) => (prev === 'home' ? null : 'home'))}
+              aria-expanded={mobileExpanded === 'home'}
+              className="w-full flex items-center justify-between px-4 py-3 text-sm font-bold text-on-secondary"
+            >
+              <span>{navigation.homeLabel}</span>
+              <ChevronDown
+                className={`w-4 h-4 text-chrome transition-transform ${
+                  mobileExpanded === 'home' ? 'rotate-180 text-primary-light' : ''
+                }`}
+              />
+            </button>
+            {mobileExpanded === 'home' && (
+              <div className="border-t border-charcoal-border bg-secondary px-2 py-2 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('home', { section: 'overview' })}
+                  className="w-full text-left px-3 py-2 rounded-lg text-sm text-on-secondary/85 hover:bg-secondary-light hover:text-on-secondary font-semibold"
+                >
+                  Overview
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('home', { section: 'why-choose-us' })}
+                  className="w-full text-left px-3 py-2 rounded-lg text-sm text-on-secondary/85 hover:bg-secondary-light hover:text-on-secondary font-semibold"
+                >
+                  {navigation.howItWorksLabel}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('home', { section: 'current-specials' })}
+                  className="w-full text-left px-3 py-2 rounded-lg text-sm text-on-secondary/85 hover:bg-secondary-light hover:text-on-secondary font-semibold"
+                >
+                  Current Specials
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Mobile Services & Pricing */}
+          <div className="rounded-xl border border-charcoal-border overflow-hidden bg-secondary/70">
+            <button
+              type="button"
+              onClick={() => setMobileExpanded((prev) => (prev === 'services' ? null : 'services'))}
+              aria-expanded={mobileExpanded === 'services'}
+              className="w-full flex items-center justify-between px-4 py-3 text-sm font-bold text-on-secondary"
+            >
+              <span>{navigation.servicesLabel}</span>
+              <ChevronDown
+                className={`w-4 h-4 text-chrome transition-transform ${
+                  mobileExpanded === 'services' ? 'rotate-180 text-primary-light' : ''
+                }`}
+              />
+            </button>
+            {mobileExpanded === 'services' && (
+              <div className="border-t border-charcoal-border bg-secondary px-2 py-2 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('services')}
+                  className="w-full text-left px-3 py-2 rounded-lg text-sm text-on-secondary/85 hover:bg-secondary-light hover:text-on-secondary font-semibold"
+                >
+                  Service Packages
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('service-area')}
+                  className="w-full text-left px-3 py-2 rounded-lg text-sm text-on-secondary/85 hover:bg-secondary-light hover:text-on-secondary font-semibold"
+                >
+                  Serviceable Area
+                </button>
+                <a
+                  href={BUSINESS_PHONE_HREF}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm font-extrabold text-on-secondary bg-secondary-light border border-charcoal-border tabular-nums"
+                >
+                  <PhoneCall className="w-4 h-4 text-primary-light shrink-0" aria-hidden="true" />
+                  <span>
+                    {brand.phoneLabel}: {BUSINESS_PHONE_DISPLAY}
+                  </span>
+                </a>
+              </div>
+            )}
+          </div>
+
+          {/* Mobile Book Online */}
+          <div className="rounded-xl border border-primary/50 overflow-hidden bg-primary/15">
+            <button
+              type="button"
+              onClick={() => setMobileExpanded((prev) => (prev === 'book' ? null : 'book'))}
+              aria-expanded={mobileExpanded === 'book'}
+              className="w-full flex items-center justify-between px-4 py-3 text-sm font-extrabold text-on-secondary"
+            >
+              <span>{navigation.bookNowLabel}</span>
+              <ChevronDown
+                className={`w-4 h-4 text-on-secondary/80 transition-transform ${
+                  mobileExpanded === 'book' ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+            {mobileExpanded === 'book' && (
+              <div className="border-t border-primary/30 bg-secondary px-2 py-2 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('book-now', { bookIntent: 'schedule' })}
+                  className="w-full text-left px-3 py-2 rounded-lg text-sm text-on-secondary/85 hover:bg-secondary-light hover:text-on-secondary font-semibold"
+                >
+                  Schedule Appointment
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('book-now', { bookIntent: 'quote' })}
+                  className="w-full text-left px-3 py-2 rounded-lg text-sm text-on-secondary/85 hover:bg-secondary-light hover:text-on-secondary font-semibold"
+                >
+                  Request a Quote
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('account', { accountIntent: 'appointments' })}
+                  className="w-full text-left px-3 py-2 rounded-lg text-sm text-on-secondary/85 hover:bg-secondary-light hover:text-on-secondary font-semibold"
+                >
+                  Check Appointment Status
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Mobile Testimonials */}
+          <div className="rounded-xl border border-charcoal-border overflow-hidden bg-secondary/70">
+            <button
+              type="button"
+              onClick={() =>
+                setMobileExpanded((prev) => (prev === 'testimonials' ? null : 'testimonials'))
+              }
+              aria-expanded={mobileExpanded === 'testimonials'}
+              className="w-full flex items-center justify-between px-4 py-3 text-sm font-bold text-on-secondary"
+            >
+              <span>{navigation.testimonialsLabel}</span>
+              <ChevronDown
+                className={`w-4 h-4 text-chrome transition-transform ${
+                  mobileExpanded === 'testimonials' ? 'rotate-180 text-primary-light' : ''
+                }`}
+              />
+            </button>
+            {mobileExpanded === 'testimonials' && (
+              <div className="border-t border-charcoal-border bg-secondary px-2 py-2 space-y-1">
+                {GOOGLE_REVIEWS_URL && (
+                  <a
+                    href={GOOGLE_REVIEWS_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center justify-between px-3 py-2 rounded-lg text-sm text-on-secondary/85 hover:bg-secondary-light hover:text-on-secondary font-semibold"
+                  >
+                    <span>Google Reviews</span>
+                    <ExternalLink className="w-3.5 h-3.5 text-chrome" aria-hidden="true" />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('testimonials')}
+                  className="w-full text-left px-3 py-2 rounded-lg text-sm text-on-secondary/85 hover:bg-secondary-light hover:text-on-secondary font-semibold"
+                >
+                  Website Reviews
+                </button>
+              </div>
+            )}
+          </div>
+        </nav>
+      )}
+
+      {/* Live Quote Alert Banner */}
+      {liveBanner && (
+        <div className="bg-primary text-on-primary shadow-xl border-t border-surface/25">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-start sm:items-center gap-3">
+              <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-surface text-primary font-black text-xs shrink-0">
+                !
+              </span>
+              <div>
+                <p className="font-slab font-extrabold text-xs sm:text-sm leading-snug">
+                  {liveBanner.title}
+                </p>
+                <p className="text-[11px] sm:text-xs text-on-primary/85">{liveBanner.sub}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 self-end sm:self-center">
+              <button
+                type="button"
+                onClick={onReviewBanner}
+                className="bg-surface hover:bg-background text-text-primary font-extrabold text-xs px-3.5 py-2 rounded-lg shadow transition-colors whitespace-nowrap"
+              >
+                Review, Confirm or Decline →
+              </button>
+              <button
+                type="button"
+                onClick={onDismissBanner}
+                className="p-1.5 rounded-lg text-on-primary/80 hover:text-on-primary hover:bg-primary-hover"
+                aria-label="Dismiss quote banner"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </header>
+  );
+}

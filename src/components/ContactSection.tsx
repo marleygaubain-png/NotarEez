@@ -41,27 +41,28 @@ export default function ContactSection({ onInquiryCreated }: ContactSectionProps
   };
 
   return (
-    <section id="contact-section" className="bg-[#FAF8F3] text-[#1E242B]">
+    <section id="contact-section" className="tab-panel-active bg-background text-text-primary">
       
-      {/* Executive Midnight Header Band */}
-      <div className="bg-midnight-hero text-[#F7F4EC] py-14 px-4 md:px-8 border-b border-[#C8A45D]/40">
+      {/* Executive Obsidian Header Band */}
+      <div className="hero-bg text-on-secondary py-14 px-4 md:px-8 border-b border-primary/40">
         <div className="max-w-6xl mx-auto text-center">
-          <span className="text-[#EAD196] text-xs font-semibold uppercase tracking-[0.2em] block mb-2">
+          <span className="text-primary-light text-xs font-semibold uppercase tracking-[0.2em] block mb-2">
             Connect With Georgina
           </span>
-          <h2 className="heading-gold-foil text-3xl sm:text-5xl font-bold [text-wrap:balance]">
+          <h2 className="font-slab heading-gold-foil text-3xl sm:text-5xl font-bold [text-wrap:balance]">
             Let's Get It Done
           </h2>
           <div className="divider-art-deco max-w-xs mx-auto mt-4" />
         </div>
       </div>
+      <div className="chrome-divider" />
 
-      {/* Content Grid on Legal Vellum Ivory */}
+      {/* Content Grid on Warm Parchment */}
       <div className="max-w-6xl mx-auto py-14 md:py-20 px-4 md:px-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
           
-          {/* Contact Details & QR card - Midnight Executive Panel (5 Cols) */}
-          <div className="lg:col-span-5 card-midnight-gilded p-7 sm:p-8 flex flex-col justify-between">
+          {/* Contact Details & QR card - Obsidian Enamel Panel (5 Cols) */}
+          <div className="lg:col-span-5 card-navy-enamel rounded-2xl p-7 sm:p-8 flex flex-col justify-between text-on-secondary">
             <div className="space-y-6">
               <div>
                 <span className="text-[#EAD196] text-[11px] font-semibold uppercase tracking-[0.18em] block">
@@ -131,8 +132,8 @@ export default function ContactSection({ onInquiryCreated }: ContactSectionProps
             </div>
           </div>
 
-          {/* Contact Form card - Crisp Cotton Bond Certificate Panel (7 Cols) */}
-          <div className="lg:col-span-7 card-notary-gilded p-7 sm:p-9 flex flex-col justify-between">
+          {/* Contact Form card - 3D Embossed Certificate Panel (7 Cols) */}
+          <div className="lg:col-span-7 card-chrome-enamel-featured rounded-2xl p-7 sm:p-9 flex flex-col justify-between">
             <div>
               <h3 className="font-display text-2xl text-[#11161F] font-bold mb-2">
                 Send an Inquiry
@@ -214,7 +215,7 @@ export default function ContactSection({ onInquiryCreated }: ContactSectionProps
                   <div className="pt-2">
                     <button
                       type="submit"
-                      className="btn-gilded-gold w-full py-3.5 text-xs uppercase flex items-center justify-center gap-2 min-h-[46px]"
+                      className="btn-enamel-red w-full py-3.5 rounded-xl text-xs font-bold uppercase tracking-[0.14em] flex items-center justify-center gap-2 min-h-[46px] cursor-pointer"
                     >
                       Submit Inquiry <Send className="w-3.5 h-3.5" />
                     </button>

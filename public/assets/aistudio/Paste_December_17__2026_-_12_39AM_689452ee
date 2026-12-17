@@ -1,0 +1,824 @@
+import { useState, type FormEvent } from 'react';
+import {
+  AlertCircle,
+  ArrowRight,
+  Award,
+  CalendarCheck,
+  Car,
+  CheckCircle2,
+  Clock,
+  Droplets,
+  Gift,
+  MapPin,
+  ScanLine,
+  ShieldCheck,
+  Sparkles,
+  Users,
+  Wind,
+  Wrench,
+} from 'lucide-react';
+import type { PackageName, SiteBranding, TabKey, WebsiteReview } from '../types/booking';
+import { siteConfig, type StepIconKey } from '../config/siteConfig';
+import {
+  DEFAULT_HERO_PHOTO_URL,
+  OTHER_VEHICLE_MAKE,
+  SERVICE_PACKAGES,
+  ZERO_LABOR_ADDONS,
+} from '../utils/constants';
+import { isValidVin, sanitizeVin } from '../utils/bookingLogic';
+import {
+  FREE_TRAVEL_RADIUS_MILES,
+  MAX_STANDARD_RADIUS_MILES,
+} from '../utils/travelFeeLogic';
+import type { ReviewDraftInput } from '../utils/reviewsContactLogic';
+import type { NavigateOptions } from './Header';
+import { BrandLogo } from './BrandLogo';
+import { TestimonialsSection } from './TestimonialsTab';
+import { VehicleMakeField } from './VehicleMakeField';
+
+export interface HeroQuickBookingInput {
+  entryMode: 'vin' | 'manual';
+  vin?: string;
+  year: string;
+  make: string;
+  model: string;
+  serviceChoice: string;
+  locationHint: string;
+}
+
+interface HomeTabProps {
+  siteBranding: SiteBranding;
+  reviews: WebsiteReview[];
+  onSubmitReview: (input: ReviewDraftInput) => Promise<void>;
+  onQuickSchedule: (input: HeroQuickBookingInput) => void;
+  onQuickBookService: (
+    packageName: PackageName,
+    options?: { addAirFilter?: boolean; addWipers?: boolean }
+  ) => void;
+  onNavigate: (tab: TabKey, options?: NavigateOptions) => void;
+}
+
+const VEHICLE_YEARS = Array.from({ length: 68 }, (_, idx) => String(2027 - idx));
+
+function renderStepIcon(icon: StepIconKey) {
+  switch (icon) {
+    case 'award':
+      return <Award className="w-7 h-7 text-primary-light" aria-hidden="true" />;
+    case 'shield':
+      return <ShieldCheck className="w-7 h-7 text-primary-light" aria-hidden="true" />;
+    case 'map-pin':
+      return <MapPin className="w-7 h-7 text-primary-light" aria-hidden="true" />;
+    case 'clock':
+      return <Clock className="w-7 h-7 text-primary-light" aria-hidden="true" />;
+    case 'sparkles':
+      return <Sparkles className="w-7 h-7 text-primary-light" aria-hidden="true" />;
+    case 'calendar':
+      return <CalendarCheck className="w-7 h-7 text-primary-light" aria-hidden="true" />;
+    default:
+      return <Wrench className="w-7 h-7 text-primary-light" aria-hidden="true" />;
+  }
+}
+
+export function HomeTab({
+  siteBranding,
+  reviews,
+  onSubmitReview,
+  onQuickSchedule,
+  onQuickBookService,
+  onNavigate,
+}: HomeTabProps) {
+  const { brand, hero, copy, serviceArea, bookingRules, navigation } = siteConfig;
+  const vinEnabled = bookingRules.features.enableVinDecoder;
+  const loyaltyEnabled = bookingRules.features.enableLoyaltyProgram;
+
+  const [entryMode, setEntryMode] = useState<'vin' | 'manual'>('vin');
+  const [vin, setVin] = useState('');
+  const [year, setYear] = useState('');
+  const [make, setMake] = useState('');
+  const [model, setModel] = useState('');
+  const [serviceChoice, setServiceChoice] = useState<string>(
+    SERVICE_PACKAGES[0]?.id || 'full'
+  );
+  const [locationHint, setLocationHint] = useState('');
+  const [widgetError, setWidgetError] = useState<string | null>(null);
+
+  const heroImageUrl = siteBranding.bannerDataUrl || DEFAULT_HERO_PHOTO_URL;
+  const customHeadline = siteBranding.heroHeadline?.trim();
+  const resolvedSubheadline = siteBranding.heroSubheadline?.trim() || hero.subheadline;
+
+  const handleWidgetSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    setWidgetError(null);
+
+    if (!vinEnabled) {
+      onQuickSchedule({
+        entryMode: 'manual',
+        vin: '',
+        year: '',
+        make: '',
+        model: '',
+        serviceChoice,
+        locationHint: locationHint.trim(),
+      });
+      return;
+    }
+
+    if (entryMode === 'vin') {
+      const cleanVin = sanitizeVin(vin);
+      if (cleanVin.length > 0 && !isValidVin(cleanVin)) {
+        setWidgetError(
+          `Please enter all 17 VIN characters (${cleanVin.length}/17 entered — letters I, O, and Q are not used).`
+        );
+        document.getElementById('hero-vehicle-vin')?.focus();
+        return;
+      }
+      onQuickSchedule({
+        entryMode: 'vin',
+        vin: cleanVin,
+        year: '',
+        make: '',
+        model: '',
+        serviceChoice,
+        locationHint: locationHint.trim(),
+      });
+      return;
+    }
+
+    if (make.trim().toLowerCase() === OTHER_VEHICLE_MAKE.toLowerCase()) {
+      setWidgetError('Please specify your vehicle make before continuing.');
+      document.getElementById('hero-vehicle-makeCustom')?.focus();
+      return;
+    }
+
+    onQuickSchedule({
+      entryMode: 'manual',
+      vin: '',
+      year,
+      make: make.trim(),
+      model: model.trim(),
+      serviceChoice,
+      locationHint: locationHint.trim(),
+    });
+  };
+
+  return (
+    <div className="tab-panel-active">
+      {/* ==================== 1. HERO + QUICK BOOKING WIDGET ==================== */}
+      <section id="overview" className="relative hero-bg text-on-secondary overflow-hidden">
+        <img
+          src={heroImageUrl}
+          alt={`${brand.fullName} — ${brand.tagline}`}
+          className="absolute inset-0 w-full h-full object-cover object-center opacity-35"
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-secondary-hover/95 via-secondary/85 to-secondary/60" />
+
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 lg:py-16">
+          <div className="grid lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+            {/* Left Copy, Emblem & Primary CTAs */}
+            <div className="lg:col-span-7 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5">
+                <BrandLogo
+                  variant="hero"
+                  customLogoUrl={siteBranding.logoDataUrl}
+                  className="h-24 w-24 sm:h-28 sm:w-28 lg:h-32 lg:w-32 shrink-0"
+                />
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {hero.trustBadges.map((badge, idx) => (
+                      <span
+                        key={badge}
+                        className="badge-navy-chrome inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[11px] sm:text-xs"
+                      >
+                        {idx === 0 ? (
+                          <Wrench className="w-3.5 h-3.5 text-primary-light" aria-hidden="true" />
+                        ) : (
+                          <ShieldCheck className="w-3.5 h-3.5 text-success" aria-hidden="true" />
+                        )}
+                        {badge}
+                      </span>
+                    ))}
+                  </div>
+                  <p className="font-condensed text-xs sm:text-sm font-semibold uppercase tracking-[0.14em] text-chrome-light">
+                    {serviceArea.publicRegionLabel} · {serviceArea.publicRegionSummary}
+                  </p>
+                </div>
+              </div>
+
+              <h1 className="font-slab text-3xl sm:text-5xl lg:text-[50px] font-black tracking-tight leading-[1.08] text-on-secondary text-balance drop-shadow-[0_2px_6px_rgba(5,12,26,0.65)]">
+                {customHeadline ? (
+                  customHeadline
+                ) : (
+                  <>
+                    {hero.headlinePrimary}{' '}
+                    <span className="text-primary-light">{hero.headlineAccent}</span>
+                  </>
+                )}
+              </h1>
+
+              <p className="text-base sm:text-lg text-chrome-light max-w-2xl leading-relaxed">
+                {resolvedSubheadline}
+              </p>
+
+              <div className="flex flex-wrap items-center gap-3.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('book-now', { bookIntent: 'schedule' })}
+                  className="inline-flex items-center justify-center gap-2 btn-enamel-red uppercase text-sm sm:text-base px-6 py-3.5 rounded-xl"
+                >
+                  <CalendarCheck className="w-5 h-5" aria-hidden="true" />
+                  <span>{navigation.primaryCtaLabel}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('services')}
+                  className="inline-flex items-center justify-center gap-2 btn-chrome-outline font-bold text-sm sm:text-base px-6 py-3.5 rounded-xl"
+                >
+                  <span>{navigation.secondaryCtaLabel}</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              {/* Clean Proof Strip */}
+              <div className="grid grid-cols-3 gap-4 pt-4 border-t border-chrome/25 max-w-xl">
+                {hero.proofStats.map((stat) => (
+                  <div key={stat.label}>
+                    <p className="font-slab text-xl sm:text-2xl font-black text-on-secondary tabular-nums">
+                      {stat.value}
+                    </p>
+                    <p className="font-condensed text-xs uppercase tracking-wider text-chrome-light mt-0.5">
+                      {stat.label}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Right Column: Interactive Quick Booking Widget */}
+            <div className="lg:col-span-5">
+              <div className="card-chrome-enamel text-text-primary overflow-hidden">
+                <div className="navy-enamel-bar text-on-secondary px-6 py-4 border-b-2 border-primary flex items-center justify-between gap-3">
+                  <div>
+                    <p className="font-condensed text-xs font-bold uppercase tracking-[0.14em] text-primary-light">
+                      {vinEnabled ? 'Quick Vehicle & Service Selector' : 'Quick Service Selector'}
+                    </p>
+                    <h2 className="font-slab text-xl font-black mt-0.5 tracking-tight">
+                      Schedule Your Service
+                    </h2>
+                  </div>
+                  {vinEnabled ? (
+                    <Car className="w-7 h-7 text-chrome-light shrink-0" aria-hidden="true" />
+                  ) : (
+                    <CalendarCheck
+                      className="w-7 h-7 text-chrome-light shrink-0"
+                      aria-hidden="true"
+                    />
+                  )}
+                </div>
+
+                <form onSubmit={handleWidgetSubmit} className="p-6 space-y-4" noValidate>
+                  {vinEnabled && (
+                    <>
+                      <div>
+                        <div
+                          role="tablist"
+                          aria-label="Vehicle identification method"
+                          className="grid grid-cols-2 gap-1.5 bg-surface-muted p-1 rounded-xl border border-border-theme"
+                        >
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={entryMode === 'vin'}
+                            onClick={() => {
+                              setEntryMode('vin');
+                              setWidgetError(null);
+                            }}
+                            className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-extrabold transition-all ${
+                              entryMode === 'vin'
+                                ? 'bg-primary text-on-primary shadow-sm'
+                                : 'text-text-secondary hover:text-text-primary hover:bg-surface/70'
+                            }`}
+                          >
+                            <ScanLine className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span>17-Digit VIN</span>
+                            <span
+                              className={`text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded font-black ${
+                                entryMode === 'vin'
+                                  ? 'bg-surface/20 text-on-primary'
+                                  : 'bg-primary/10 text-primary'
+                              }`}
+                            >
+                              Priority
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={entryMode === 'manual'}
+                            onClick={() => {
+                              setEntryMode('manual');
+                              setWidgetError(null);
+                            }}
+                            className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-extrabold transition-all ${
+                              entryMode === 'manual'
+                                ? 'bg-secondary text-on-secondary shadow-sm'
+                                : 'text-text-secondary hover:text-text-primary hover:bg-surface/70'
+                            }`}
+                          >
+                            <Car className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span>Year, Make &amp; Model</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {entryMode === 'vin' ? (
+                        <div className="space-y-2 enamel-recessed border border-border-theme rounded-xl p-3.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <label
+                              htmlFor="hero-vehicle-vin"
+                              className="block text-xs font-extrabold uppercase tracking-wide text-text-primary"
+                            >
+                              17-Digit VIN <span className="text-primary">*</span>
+                            </label>
+                            <span
+                              className={`text-xs font-mono font-bold tabular-nums ${
+                                vin.length === 17 ? 'text-success' : 'text-text-secondary'
+                              }`}
+                            >
+                              {vin.length}/17
+                            </span>
+                          </div>
+                          <input
+                            id="hero-vehicle-vin"
+                            type="text"
+                            maxLength={17}
+                            autoComplete="off"
+                            spellCheck={false}
+                            value={vin}
+                            onChange={(e) => {
+                              setVin(sanitizeVin(e.target.value));
+                              setWidgetError(null);
+                            }}
+                            placeholder="e.g., 2HKRW2H58LH601234"
+                            className="w-full rounded-xl border border-border-strong bg-surface px-3.5 py-2.5 text-sm font-mono uppercase tracking-wider text-text-primary focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
+                          />
+                          <p className="text-[11px] text-text-secondary leading-snug">
+                            <strong>Recommended (Fastest):</strong> Auto-decodes your exact engine
+                            and part specifications for an accurate upfront quote.
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          <div className="rounded-xl bg-warning-surface border border-warning-border px-3 py-2.5 flex items-start gap-2 text-[11px] text-warning">
+                            <AlertCircle
+                              className="w-4 h-4 text-warning shrink-0 mt-0.5"
+                              aria-hidden="true"
+                            />
+                            <p className="leading-snug">
+                              <strong>Heads up:</strong> You can start with Year, Make &amp; Model
+                              now, and provide your 17-character VIN on the booking form.
+                            </p>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label
+                                htmlFor="hero-vehicle-year"
+                                className="block text-xs font-extrabold uppercase tracking-wide text-text-secondary mb-1"
+                              >
+                                Year
+                              </label>
+                              <select
+                                id="hero-vehicle-year"
+                                value={year}
+                                onChange={(e) => setYear(e.target.value)}
+                                className="w-full rounded-xl border border-border-strong bg-surface px-3 py-2.5 text-sm font-semibold text-text-primary focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
+                              >
+                                <option value="">Select year</option>
+                                {VEHICLE_YEARS.map((yr) => (
+                                  <option key={yr} value={yr}>
+                                    {yr}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <VehicleMakeField
+                              id="hero-vehicle-make"
+                              customInputId="hero-vehicle-makeCustom"
+                              label="Make"
+                              customLabel="Specify Make"
+                              required
+                              value={make}
+                              onChange={(nextMake) => {
+                                setMake(nextMake);
+                                setWidgetError(null);
+                              }}
+                              labelClassName="block text-xs font-extrabold uppercase tracking-wide text-text-secondary mb-1"
+                              selectClassName="w-full rounded-xl border border-border-strong bg-surface px-3 py-2.5 text-sm font-semibold text-text-primary focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
+                              inputClassName="w-full rounded-xl border border-border-strong bg-surface px-3 py-2.5 text-sm text-text-primary focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
+                            />
+                          </div>
+
+                          <div>
+                            <label
+                              htmlFor="hero-vehicle-model"
+                              className="block text-xs font-extrabold uppercase tracking-wide text-text-secondary mb-1"
+                            >
+                              Model{' '}
+                              <span className="font-normal text-text-secondary">
+                                (e.g., Camry, F-150, Outback)
+                              </span>
+                            </label>
+                            <input
+                              id="hero-vehicle-model"
+                              type="text"
+                              value={model}
+                              onChange={(e) => setModel(e.target.value)}
+                              placeholder="Enter vehicle model"
+                              className="w-full rounded-xl border border-border-strong bg-surface px-3.5 py-2.5 text-sm text-text-primary focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {widgetError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl bg-error-surface border border-error-border px-3.5 py-2 text-xs font-bold text-error"
+                    >
+                      {widgetError}
+                    </div>
+                  )}
+
+                  <div>
+                    <label
+                      htmlFor="hero-service-select"
+                      className="block text-xs font-extrabold uppercase tracking-wide text-text-secondary mb-1"
+                    >
+                      Select Service Package
+                    </label>
+                    <select
+                      id="hero-service-select"
+                      value={serviceChoice}
+                      onChange={(e) => setServiceChoice(e.target.value)}
+                      className="w-full rounded-xl border border-border-strong bg-surface px-3.5 py-2.5 text-sm font-semibold text-text-primary focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
+                    >
+                      {siteConfig.packages.map((pkg) => (
+                        <option key={pkg.id} value={pkg.id}>
+                          {pkg.name} — ${pkg.price.toFixed(2)} {pkg.priceSubtext}
+                        </option>
+                      ))}
+                      {ZERO_LABOR_ADDONS.length > 0 && (
+                        <option value="full-addons">
+                          {siteConfig.packages[0]?.name} + Popular Add-Ons
+                        </option>
+                      )}
+                      <option value="quote">Request a Custom Upfront Quote</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="hero-location-hint"
+                      className="block text-xs font-extrabold uppercase tracking-wide text-text-secondary mb-1"
+                    >
+                      City or ZIP <span className="font-normal text-text-secondary">(Optional)</span>
+                    </label>
+                    <input
+                      id="hero-location-hint"
+                      type="text"
+                      value={locationHint}
+                      onChange={(e) => setLocationHint(e.target.value)}
+                      placeholder={`e.g., ${serviceArea.hubCity}, ${serviceArea.hubState} or ${serviceArea.hubZip}`}
+                      className="w-full rounded-xl border border-border-strong bg-surface px-3.5 py-2.5 text-sm text-text-primary focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="w-full inline-flex items-center justify-center gap-2 btn-enamel-red uppercase text-sm sm:text-base py-3.5 px-5 rounded-xl"
+                  >
+                    <span>Continue to {navigation.bookNowLabel}</span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+
+                  <p className="text-[11px] text-text-secondary text-center leading-snug">
+                    No payment due today. Review your itemized quote before your slot is locked in.
+                  </p>
+                </form>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div className="chrome-divider" />
+      </section>
+
+      {/* ==================== 2. DYNAMIC SERVICES & ADD-ONS GRID ==================== */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-16">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+          <div>
+            <p className="font-condensed text-xs sm:text-sm font-bold uppercase tracking-[0.16em] text-primary">
+              Transparent Service Menu
+            </p>
+            <h2 className="font-slab text-2xl sm:text-3xl font-black heading-embossed-navy mt-1">
+              Core Mobile Services &amp; Starting Prices
+            </h2>
+            <p className="text-sm text-text-secondary mt-1.5 max-w-2xl">
+              Clear flat-rate packages with zero hidden fees. Any optional parts or materials are
+              quoted upfront before we dispatch.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('services')}
+            className="inline-flex items-center gap-1.5 text-sm font-extrabold text-primary hover:text-primary-hover self-start md:self-auto"
+          >
+            <span>Compare Full Package Details</span>
+            <ArrowRight className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          {/* Dynamic Service Packages */}
+          {siteConfig.packages.map((pkg) => (
+            <article
+              key={pkg.id}
+              className={`${
+                pkg.popular ? 'card-chrome-enamel-featured' : 'card-chrome-enamel'
+              } flex flex-col justify-between overflow-hidden`}
+            >
+              <div>
+                <div
+                  className={
+                    pkg.popular
+                      ? 'navy-enamel-bar text-on-secondary px-5 py-3 flex items-center justify-between border-b-2 border-primary'
+                      : 'bg-surface-muted text-text-primary px-5 py-3 flex items-center justify-between border-b border-border-theme'
+                  }
+                >
+                  <span
+                    className={`font-condensed text-xs font-bold uppercase tracking-[0.12em] ${
+                      pkg.popular ? 'text-primary-light' : 'text-text-primary'
+                    }`}
+                  >
+                    {pkg.badgeLabel || pkg.badgeText || (pkg.popular ? 'Most Popular' : 'Standard Package')}
+                  </span>
+                  {pkg.popular ? (
+                    <Droplets className="w-4 h-4 text-primary-light" aria-hidden="true" />
+                  ) : (
+                    <Wrench className="w-4 h-4 text-text-primary" aria-hidden="true" />
+                  )}
+                </div>
+                <div className="p-5 space-y-3">
+                  <h3 className="font-slab text-lg font-extrabold text-text-primary">{pkg.name}</h3>
+                  <div className="flex items-baseline gap-1.5">
+                    <span
+                      className={`font-slab text-3xl font-black tabular-nums ${
+                        pkg.popular ? 'heading-embossed-red' : 'text-text-primary'
+                      }`}
+                    >
+                      ${pkg.price}
+                    </span>
+                    <span className="text-xs font-semibold text-text-secondary">
+                      {pkg.priceSubtext}
+                    </span>
+                  </div>
+                  <ul className="space-y-1.5 text-xs text-text-secondary pt-1">
+                    {pkg.features.slice(0, 3).map((feat) => (
+                      <li key={feat} className="flex items-start gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-success mt-0.5 shrink-0" />
+                        <span>{feat}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+              <div className="p-5 pt-0">
+                <button
+                  type="button"
+                  onClick={() => onQuickBookService(pkg.name)}
+                  className={`w-full py-3 px-4 rounded-xl uppercase text-xs sm:text-sm ${
+                    pkg.popular ? 'btn-enamel-red' : 'btn-enamel-navy'
+                  }`}
+                >
+                  Book Now
+                </button>
+              </div>
+            </article>
+          ))}
+
+          {/* Dynamic Add-On Cards */}
+          {ZERO_LABOR_ADDONS.slice(0, 2).map((addon, idx) => (
+            <article
+              key={addon.id}
+              className="card-chrome-enamel flex flex-col justify-between overflow-hidden"
+            >
+              <div>
+                <div className="bg-surface-muted text-text-primary px-5 py-3 flex items-center justify-between border-b border-border-theme">
+                  <span className="font-condensed text-xs font-bold uppercase tracking-[0.12em] text-success">
+                    Package Add-On · {addon.price === 0 ? '$0 Labor' : `$${addon.price}`}
+                  </span>
+                  {idx === 0 ? (
+                    <Wind className="w-4 h-4 text-text-primary" aria-hidden="true" />
+                  ) : (
+                    <Sparkles className="w-4 h-4 text-text-primary" aria-hidden="true" />
+                  )}
+                </div>
+                <div className="p-5 space-y-3">
+                  <h3 className="font-slab text-lg font-extrabold text-text-primary">
+                    {addon.shortName}
+                  </h3>
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="font-slab text-3xl font-black text-success tabular-nums">
+                      ${addon.price}
+                    </span>
+                    <span className="text-xs font-semibold text-text-secondary">
+                      {addon.priceSubtext}
+                    </span>
+                  </div>
+                  <p className="text-xs text-text-secondary leading-relaxed">{addon.description}</p>
+                </div>
+              </div>
+              <div className="px-5 pb-5 pt-2">
+                <div className="rounded-xl enamel-recessed border border-border-theme px-3.5 py-2.5 text-xs text-text-secondary leading-snug">
+                  <span className="block font-extrabold text-text-primary">Add-On Option</span>
+                  <span>
+                    Select this add-on when booking any primary package during checkout.
+                  </span>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      {/* ==================== 3. HOW IT WORKS / WHY CHOOSE US ==================== */}
+      <section id="why-choose-us" className="hero-bg text-on-secondary scroll-mt-20">
+        <div className="chrome-divider" />
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-16">
+          <div className="max-w-2xl mb-10">
+            <p className="font-condensed text-xs sm:text-sm font-bold uppercase tracking-[0.16em] text-primary-light">
+              {copy.howItWorksEyebrow}
+            </p>
+            <h2 className="font-slab text-2xl sm:text-3xl font-black text-on-secondary mt-1 drop-shadow-[0_2px_4px_rgba(5,12,26,0.5)]">
+              {copy.howItWorksTitle}
+            </h2>
+            <p className="text-sm text-chrome-light mt-2 leading-relaxed">
+              {copy.howItWorksSubtitle}
+            </p>
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            {copy.howItWorksSteps.map((step) => (
+              <div key={step.title} className="card-navy-enamel p-6 space-y-3">
+                {renderStepIcon(step.icon)}
+                <h3 className="font-slab text-base font-extrabold text-on-secondary">
+                  {step.title}
+                </h3>
+                <p className="text-xs text-chrome-light leading-relaxed">{step.description}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-8 flex flex-wrap items-center gap-4">
+            <button
+              type="button"
+              onClick={() => onNavigate('service-area')}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl btn-chrome-outline text-xs sm:text-sm font-bold"
+            >
+              <MapPin className="w-4 h-4 text-primary-light" aria-hidden="true" />
+              <span>
+                Check Your City ({FREE_TRAVEL_RADIUS_MILES}-Mi Free · {MAX_STANDARD_RADIUS_MILES}-Mi
+                Coverage)
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('meet-mechanic')}
+              className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-chrome-light hover:text-on-secondary underline underline-offset-4"
+            >
+              <span>Meet {siteBranding.mechanicName?.trim() || brand.leadSpecialistName} →</span>
+            </button>
+          </div>
+        </div>
+        <div className="chrome-divider" />
+      </section>
+
+      {/* ==================== 4. CURRENT SPECIALS & REWARDS ==================== */}
+      <section
+        id="current-specials"
+        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-16 scroll-mt-20"
+      >
+        <div className="mb-8">
+          <p className="font-condensed text-xs sm:text-sm font-bold uppercase tracking-[0.16em] text-primary">
+            Current Specials &amp; Perks
+          </p>
+          <h2 className="font-slab text-2xl sm:text-3xl font-black heading-embossed-navy mt-1">
+            Save Every Time You Book with {brand.name}
+          </h2>
+        </div>
+
+        <div className="grid md:grid-cols-3 gap-6">
+          {loyaltyEnabled && (
+            <div className="card-chrome-enamel p-6 flex flex-col justify-between space-y-5">
+              <div className="space-y-3">
+                <div className="w-11 h-11 rounded-xl bg-error-surface border border-error-border text-primary flex items-center justify-center shadow-sm">
+                  <Gift className="w-6 h-6" aria-hidden="true" />
+                </div>
+                <p className="font-condensed text-xs font-bold uppercase tracking-[0.14em] text-primary">
+                  {brand.loyaltyProgramName}
+                </p>
+                <h3 className="font-slab text-xl font-extrabold text-text-primary">
+                  ${bookingRules.loyalty.rewardCreditUsd} OFF Every{' '}
+                  {bookingRules.loyalty.stampsPerReward + 1}th Service
+                </h3>
+                <p className="text-sm text-text-secondary leading-relaxed">
+                  Create a free account to automatically earn 1 stamp per completed service. After{' '}
+                  {bookingRules.loyalty.stampsPerReward} stamps, unlock a $
+                  {bookingRules.loyalty.rewardCreditUsd} {bookingRules.loyalty.rewardCreditLabel}{' '}
+                  automatically.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('account', { accountIntent: 'rewards' })}
+                className="inline-flex items-center gap-1.5 text-sm font-extrabold text-primary hover:text-primary-hover"
+              >
+                <span>Join {brand.loyaltyProgramName}</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
+          {loyaltyEnabled && (
+            <div className="card-chrome-enamel p-6 flex flex-col justify-between space-y-5">
+              <div className="space-y-3">
+                <div className="w-11 h-11 rounded-xl bg-success-surface border border-success-border text-success flex items-center justify-center shadow-sm">
+                  <Users className="w-6 h-6" aria-hidden="true" />
+                </div>
+                <p className="font-condensed text-xs font-bold uppercase tracking-[0.14em] text-success">
+                  Neighbor Referral Bonus
+                </p>
+                <h3 className="font-slab text-xl font-extrabold text-text-primary">
+                  Give ${bookingRules.loyalty.referralDiscountUsd}, Earn a Bonus Stamp
+                </h3>
+                <p className="text-sm text-text-secondary leading-relaxed">
+                  Share your personal referral code from {navigation.accountLabel}. Your friend
+                  saves ${bookingRules.loyalty.referralDiscountUsd} on their first booking and you
+                  earn a bonus loyalty stamp toward your next reward.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('account', { accountIntent: 'rewards' })}
+                className="inline-flex items-center gap-1.5 text-sm font-extrabold text-text-primary hover:text-primary"
+              >
+                <span>Get Your Referral Code</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
+          <div className="card-chrome-enamel p-6 flex flex-col justify-between space-y-5">
+            <div className="space-y-3">
+              <div className="w-11 h-11 rounded-xl bg-surface-muted border border-border-theme text-text-primary flex items-center justify-center shadow-sm">
+                <Sparkles className="w-6 h-6" aria-hidden="true" />
+              </div>
+              <p className="font-condensed text-xs font-bold uppercase tracking-[0.14em] text-text-primary">
+                Bundled Add-On Perks
+              </p>
+              <h3 className="font-slab text-xl font-extrabold text-text-primary">
+                Flexible Add-Ons With Zero Upsell Pressure
+              </h3>
+              <p className="text-sm text-text-secondary leading-relaxed">
+                Bundle optional add-ons when booking any primary package — review your itemized
+                quote first and toggle any optional item on or off before confirming.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('services')}
+              className="inline-flex items-center gap-1.5 text-sm font-extrabold text-primary hover:text-primary-hover"
+            >
+              <span>Compare All Packages</span>
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* ==================== 5. TESTIMONIALS SECTION ==================== */}
+      <section className="bg-background/90 border-t-2 border-border-theme">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-16">
+          <TestimonialsSection
+            reviews={reviews}
+            onSubmitReview={onSubmitReview}
+            compact
+            onViewAllReviews={() => onNavigate('testimonials')}
+          />
+        </div>
+      </section>
+    </div>
+  );
+}

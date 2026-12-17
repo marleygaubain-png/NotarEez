@@ -1,0 +1,1232 @@
+import type { TabKey } from '../types/booking';
+
+/**
+ * ============================================================================
+ * ADD WHITE-LABEL SERVICE BOOKING TEMPLATE — MASTER CONFIGURATION
+ * ============================================================================
+ * Edit ONLY this file (`src/config/siteConfig.ts`) to rebrand, re-skin, and
+ * reconfigure the entire customer booking portal, email templates, PDF receipts,
+ * service radius, pricing packages, booking rules, and Owner Portal for a new
+ * local or mobile service business.
+ *
+ * ZERO component edits required for standard client onboarding.
+ * ============================================================================
+ */
+
+export interface ServicePackageConfig {
+  /** Stable internal package identifier */
+  id: string;
+  /** Display name stored on appointments (e.g. 'Full Service Package', 'Basic Service') */
+  name: string;
+  /** Flat-rate service price in USD */
+  price: number;
+  /** Short price qualifier shown beneath or beside the price (e.g. 'flat-rate labor & travel') */
+  priceSubtext: string;
+  /** Optional eyebrow/pill badge text (e.g. 'Most Popular', 'Essential') */
+  badgeText: string;
+  /** Alias for badgeText */
+  badgeLabel?: string;
+  /** Highlights this package card as the featured / recommended option */
+  popular: boolean;
+  /** Short summary paragraph displayed on the Packages page */
+  description: string;
+  /** One-line perk summary shown in booking estimate summaries */
+  shortPerks: string;
+  /** Bulleted checklist of what is included in this package */
+  features: string[];
+  /** Optional itemized sub-list (e.g. fluid top-offs, inspection checkpoints) */
+  includedChecklist?: Array<{ title: string; detail: string }>;
+  /** Optional transparency disclaimer shown at the bottom of the card */
+  footnote?: string;
+}
+
+export interface ServiceAddOnConfig {
+  /** Unique HTML/DOM identifier */
+  id: string;
+  /** Stored appointment add-on value string */
+  value: string;
+  /** Customer-facing add-on title */
+  title: string;
+  /** Short card heading */
+  shortName: string;
+  /** Short pricing or value subtitle */
+  subtitle: string;
+  /** Price subtext shown beside add-on price */
+  priceSubtext: string;
+  /** Add-on labor/service price in USD (0 for complimentary/free-labor add-ons) */
+  price: number;
+  /** Card description paragraph */
+  description: string;
+  /** Helper caption shown below the checkbox */
+  helper: string;
+  /** Allows customer to choose between provider-supplied or customer-supplied materials */
+  supplyChoiceEnabled?: boolean;
+  /** Optional smart recommendation trigger based on mileage/age/condition */
+  conditionTrigger?: {
+    minMileage?: number;
+    minAgeYears?: number;
+    badge: string;
+    recommendationTitle: string;
+    recommendationDesc: string;
+  };
+}
+
+export interface ServiceAreaRegionConfig {
+  title: string;
+  rangeLabel: string;
+  cities: string[];
+  outsideNote?: string;
+}
+
+export interface ZipLookupEntry {
+  city: string;
+  lat: number;
+  lon: number;
+  /** Verified one-way road driving miles from your internal dispatch hub */
+  drivingMiles: number;
+  /** True when multiple distinct towns share this ZIP code */
+  sharedZip?: boolean;
+}
+
+export interface CityLookupEntry {
+  names: string[];
+  label: string;
+  lat: number;
+  lon: number;
+  drivingMiles: number;
+}
+
+export interface NavTabConfig {
+  key: TabKey;
+  label: string;
+  /** Show in primary header navigation bar */
+  showInHeader: boolean;
+  /** Show in footer quick-links */
+  showInFooter: boolean;
+}
+
+export type StepIconKey =
+  | 'calendar'
+  | 'clipboard'
+  | 'check'
+  | 'truck'
+  | 'wrench'
+  | 'sparkles'
+  | 'award'
+  | 'clock'
+  | 'shield'
+  | 'map-pin';
+
+export interface HowItWorksStepConfig {
+  number: string;
+  title: string;
+  description: string;
+  icon: StepIconKey;
+}
+
+export interface FaqItemConfig {
+  question: string;
+  answer: string;
+}
+
+export interface SiteConfig {
+  brand: {
+    /** Business core name without entity suffix (e.g., "Apex Mobile Services") */
+    name: string;
+    /** Legal entity suffix (e.g., "L.L.C.", "Inc.", or "" if none) */
+    legalSuffix: string;
+    /** Combined legal business name shown on invoices, receipts, and emails */
+    fullName: string;
+    /** 2–3 character fallback monogram shown if logo image fails to load */
+    monogram: string;
+    /** 2–5 uppercase letter prefix for booking confirmation codes (e.g., "AMS" -> "AMS-4821") */
+    confirmationCodePrefix: string;
+    /** Short brand tagline shown in headers, footers, and email banners */
+    tagline: string;
+    /** Service category subtitle (e.g., "Mobile Oil Changes", "Mobile Detailing", "Mobile Notary") */
+    serviceCategory: string;
+    /** Short service noun used in dynamic copy (e.g., "mobile service", "oil change", "detail") */
+    serviceNoun: string;
+    /** Plural service noun (e.g., "mobile services", "oil changes") */
+    serviceNounPlural: string;
+    /** Primary logo path or URL (PNG/SVG recommended) */
+    logoUrl: string;
+    /** Default wide hero background image path or URL */
+    heroPhotoUrl: string;
+    /** Default lead technician/provider portrait path or URL */
+    providerPhotoUrl: string;
+    /** Optional intro splash video URL */
+    introVideoUrl: string;
+    /** Toggle the first-visit splash video overlay on or off */
+    enableIntroVideo: boolean;
+    /** Browser tab favicon URL */
+    faviconUrl: string;
+    /** Formatted phone number displayed across the UI */
+    phoneDisplay: string;
+    /** Clickable tel: href (digits only after tel:) */
+    phoneHref: string;
+    /** Phone contact policy label (e.g., "Call Only", "Call or Text") */
+    phonePolicyLabel: string;
+    /** Phone menu label (e.g., "Call Only") */
+    phoneLabel: string;
+    /** Phone helper subtext in header dropdown */
+    phoneSubtext: string;
+    /** Primary owner/business email address */
+    email: string;
+    /** Canonical production website URL (no trailing slash) */
+    websiteUrl: string;
+    /** Clean domain display string */
+    websiteDisplay: string;
+    /** External Google Reviews / Maps search link */
+    googleReviewsUrl: string;
+    /** Trust credential badge text */
+    licenseInsuranceBadge: string;
+    /** Short license badge text */
+    licenseBadge: string;
+    /** Default owner / lead specialist name */
+    leadProviderName: string;
+    /** Alias for leadProviderName */
+    leadSpecialistName: string;
+    /** Default owner / lead specialist role title */
+    leadProviderTitle: string;
+    /** Alias for leadProviderTitle */
+    leadSpecialistTitle: string;
+    /** Short experience stat line shown on Specialist & Footer cards */
+    leadSpecialistStats: string;
+    /** Short credentials summary shown on Specialist card */
+    leadSpecialistCredentials: string;
+    /** Multi-paragraph founder/specialist story shown on the About/Specialist tab */
+    leadProviderBio: string;
+    /** Display name for the customer loyalty/stamp program */
+    loyaltyProgramName: string;
+    /** White-label agency footer credit with toggle */
+    attribution: {
+      enabled: boolean;
+      prefixText: string;
+      agencyName: string;
+      label: string;
+      url: string;
+    };
+  };
+
+  theme: {
+    colors: {
+      /** Primary brand action color (CTAs, highlights, primary badges) */
+      primary: string;
+      /** Darker primary color for hover/active states */
+      primaryHover: string;
+      /** Brighter primary accent for gradients and rings */
+      primaryLight: string;
+      /** Secondary structural brand color (header, footer, dark cards) */
+      secondary: string;
+      /** Deeper secondary shade for dark headers & hover states */
+      secondaryHover: string;
+      /** Lighter secondary shade for elevated dark panels */
+      secondaryLight: string;
+      /** Metallic/highlight trim accent */
+      accent: string;
+      /** Page canvas background */
+      background: string;
+      /** Card & modal foreground surface */
+      surface: string;
+      /** Soft recessed surface for inputs and subtle panels */
+      surfaceMuted: string;
+      /** Primary body & heading text color */
+      textPrimary: string;
+      /** Secondary / muted caption text color */
+      textSecondary: string;
+      /** Text color rendered on top of `primary` backgrounds */
+      textOnPrimary: string;
+      /** Text color rendered on top of `secondary` backgrounds */
+      textOnSecondary: string;
+      /** Standard subtle border color */
+      border: string;
+      /** Stronger structural border color */
+      borderStrong: string;
+      /** Semantic positive/confirmed color */
+      success: string;
+      successSurface: string;
+      successBorder: string;
+      /** Semantic caution/pending color */
+      warning: string;
+      warningSurface: string;
+      warningBorder: string;
+      /** Semantic destructive/error color */
+      error: string;
+      errorSurface: string;
+      errorBorder: string;
+      /** Semantic informational/en-route color */
+      info: string;
+      infoSurface: string;
+      infoBorder: string;
+    };
+    fonts: {
+      /** Display / serif / slab heading font stack */
+      heading: string;
+      /** Condensed uppercase label & badge font stack */
+      condensed: string;
+      /** Main UI body font stack */
+      body: string;
+      /** Monospace font stack for codes, prices, and VINs */
+      mono: string;
+    };
+    borderRadius: {
+      /** Border radius applied to buttons (e.g. '0.75rem', '0.375rem', '9999px') */
+      button: string;
+      /** Border radius applied to cards & modals */
+      card: string;
+      /** Border radius applied to form inputs */
+      input: string;
+    };
+    effects: {
+      /** Toggle metallic 3D bevel frames and clearcoat enamel buttons (false = crisp flat modern) */
+      enableMetallic3D: boolean;
+      /** Toggle ambient glow & elevated drop shadows on CTAs and hero emblems */
+      enableGlowEffects: boolean;
+    };
+  };
+
+  seo: {
+    title: string;
+    description: string;
+    ogTitle: string;
+    ogDescription: string;
+    ogImage: string;
+    keywords: string[];
+  };
+
+  navigation: {
+    tabs: NavTabConfig[];
+    homeLabel: string;
+    howItWorksLabel: string;
+    servicesLabel: string;
+    bookNowLabel: string;
+    testimonialsLabel: string;
+    primaryCtaLabel: string;
+    secondaryCtaLabel: string;
+    accountLabel: string;
+    ownerPortalLabel: string;
+  };
+
+  hero: {
+    eyebrow: string;
+    headline: string;
+    headlinePrimary: string;
+    headlineAccent: string;
+    subheadline: string;
+    primaryCta: string;
+    secondaryCta: string;
+    trustBadges: string[];
+    proofStats: Array<{ value: string; label: string }>;
+    quickBookTitle: string;
+    quickBookSubtitle: string;
+  };
+
+  copy: {
+    howItWorksEyebrow: string;
+    howItWorksTitle: string;
+    howItWorksSubtitle: string;
+    howItWorksSteps: HowItWorksStepConfig[];
+    howItWorks: {
+      eyebrow: string;
+      heading: string;
+      subheading: string;
+      steps: HowItWorksStepConfig[];
+    };
+    faq: FaqItemConfig[];
+    bookingConfirmation: {
+      badge: string;
+      title: string;
+      subtitle: string;
+      nextStepNote: string;
+      paymentPolicyNote: string;
+    };
+    intake: {
+      /** Section heading for Step 1 (Asset / Vehicle / Property details) */
+      assetSectionTitle: string;
+      assetSectionSubtitle: string;
+      /** Nouns used in labels & notes so any industry feels native */
+      providerNoun: string;
+      locationNoun: string;
+      streetPlaceholder: string;
+      zipPlaceholder: string;
+      notesPlaceholder: string;
+      /** Label for optional grade/tier dropdown (e.g. Oil Type, Wash Grade, Document Type) */
+      serviceGradeLabel: string;
+      /** Label for supply/materials option */
+      supplyOptionLabel: string;
+      /** General project/service detail label when VIN decoder is disabled */
+      generalScopeLabel: string;
+      generalScopePlaceholder: string;
+    };
+    contactTopics: string[];
+    testimonials: {
+      heading: string;
+      subheading: string;
+      serviceOptions: string[];
+      cityPlaceholder: string;
+      assetPlaceholder: string;
+    };
+    workmanshipGuarantee: {
+      title: string;
+      description: string;
+    };
+    paymentMethodsSummary: string;
+  };
+
+  serviceArea: {
+    /** Public region summary (e.g. "South Metro & Surrounding Communities") */
+    publicRegionSummary: string;
+    /** Short public region badge label (e.g. "South Metro Area") */
+    publicRegionLabel: string;
+    /** Hub city/state/ZIP label used on receipts and internal distance labels */
+    hubLabel: string;
+    /** Hub city name */
+    hubCity: string;
+    /** Hub 5-digit ZIP code */
+    hubZip: string;
+    /** Two-letter state code for address autocomplete biasing */
+    hubState: string;
+    /** Full state name */
+    hubStateFull: string;
+    /** Alias for hubStateFull */
+    hubStateName: string;
+    /** Internal hub latitude for driving-distance calculation (never displayed as street address) */
+    hubLat: number;
+    /** Internal hub longitude for driving-distance calculation */
+    hubLon: number;
+    /** Optional 2-digit ZIP prefix for fast local-area validation (empty string disables prefix gate) */
+    localZipPrefix: string;
+    /** Miles from hub with $0.00 travel fee */
+    freeRadiusMiles: number;
+    /** Per-mile rate beyond freeRadiusMiles */
+    travelRatePerMile: number;
+    /** Standard maximum driving radius in miles (requests beyond still allowed for owner review) */
+    maxStandardRadiusMiles: number;
+    /** Public city groupings displayed on the Service Area page */
+    regions: ServiceAreaRegionConfig[];
+    /** Fast offline ZIP lookup table around your hub */
+    zipLookup: Record<string, ZipLookupEntry>;
+    /** Fast offline city lookup table around your hub */
+    cityLookup: CityLookupEntry[];
+  };
+
+  packages: ServicePackageConfig[];
+  addOns: ServiceAddOnConfig[];
+
+  serviceSpecs: {
+    /** Selectable service grade / material tiers (e.g., oil types, cleaning grades, etc.) */
+    gradeOptions: Array<{ value: string; label: string }>;
+    /** Material/parts supply choices */
+    supplyOptions: Array<{ value: string; label: string }>;
+    /** Brand preference presets when provider supplies materials/parts */
+    defaultBrandPreference: string;
+    oemPrimaryOption: string;
+    oemPartOption: string;
+    otherBrandOption: string;
+    primaryFluidBrands: string[];
+    primaryFilterBrands: string[];
+    secondaryFilterBrands: string[];
+    accessoryBrands: string[];
+    viscositySuggestions: string[];
+    accessorySizeOptions: string[];
+  };
+
+  bookingRules: {
+    /** 24-hour start hour (e.g. 8 = 8:00 AM) */
+    startHour: number;
+    /** 24-hour end hour inclusive (e.g. 17 = 5:00 PM) */
+    endHour: number;
+    /** Slot spacing in minutes (60 = hourly, 30 = half-hourly) */
+    slotIntervalMinutes: number;
+    /** Active days of week: 0 = Sun, 1 = Mon, ..., 6 = Sat */
+    activeDaysOfWeek: number[];
+    /** Human-readable business hours label */
+    hoursLabel: string;
+    /** Short hours range string (e.g. "8:00 AM – 5:00 PM") */
+    hoursDisplay: string;
+    /** Human-readable active days string (e.g. "7 Days a Week" or "Mon – Sat") */
+    activeDaysDisplay: string;
+    /** Feature toggles — flip a boolean to adapt this template to any industry */
+    features: {
+      /** Enables 17-character VIN decoding, vehicle specs, and OEM parts cross-reference */
+      enableVinDecoder: boolean;
+      /** Enables Owner Portal live photo/branding sync and photo uploads */
+      enablePhotoUpload: boolean;
+      /** When true, bookings enter "Estimate Requested" -> Owner Quote -> Customer Confirm */
+      requireQuoteApproval: boolean;
+      /** Enables the customer loyalty stamp card & referral code system */
+      enableLoyaltyProgram: boolean;
+      /** Enables the "My Garage / Saved Profiles" 1-tap autofill sub-tab */
+      enableSavedProfiles: boolean;
+      /** Enables automatic driving-distance travel fee calculation */
+      enableTravelFees: boolean;
+      /** Enables itemized parts & materials invoice builder in Owner Portal */
+      enableItemizedPartsBuilder: boolean;
+    };
+    loyalty: {
+      stampsPerReward: number;
+      rewardCreditDollars: number;
+      rewardCreditUsd: number;
+      rewardCreditLabel: string;
+      referralDiscountDollars: number;
+      referralDiscountUsd: number;
+      maxHistoryEntries: number;
+    };
+  };
+
+  ownerPortal: {
+    /** Title shown in the Owner Portal top bar and login screen */
+    dashboardTitle: string;
+    /** Subtitle shown on the Owner Portal login gate */
+    loginSubtitle: string;
+    /** Route path for the Owner Portal (overridable with VITE_OWNER_PORTAL_URL) */
+    portalRoute: string;
+    /**
+     * Security note: Staff passwords & PINs are validated strictly server-side in `/api/owner-auth`
+     * via environment variables (`OWNER_MAINTENANCE_PASSWORD`, `OWNER_OPERATOR_PASSWORD`).
+     * Never place production secrets in client-side source files.
+     */
+    authHelperNote: string;
+    /** Default owner login email allowed by Firestore rules / API verification */
+    ownerAdminEmail: string;
+    /** Notification text templates used when sending quotes and status updates */
+    notifications: {
+      quoteSmsTemplate: string;
+      quoteEmailSubjectTemplate: string;
+      quoteEmailIntroTemplate: string;
+      statusConfirmedIntro: string;
+      statusConfirmedNextStep: string;
+      statusEnRouteIntro: string;
+      statusEnRouteNextStep: string;
+      statusCompletedIntro: string;
+      statusCompletedNextStep: string;
+      statusCancelledIntro: string;
+      statusCancelledNextStep: string;
+    };
+  };
+}
+
+/**
+ * Helper: generates formatted time-slot labels from `bookingRules`
+ * (e.g. startHour: 8, endHour: 17, slotIntervalMinutes: 60 -> ['8:00 AM', ..., '5:00 PM']).
+ */
+export function buildTimeSlotsFromRules(rules: {
+  startHour: number;
+  endHour: number;
+  slotIntervalMinutes: number;
+}): string[] {
+  const startHour = Math.max(0, Math.min(23, Math.floor(rules.startHour)));
+  const endHour = Math.max(startHour, Math.min(23, Math.floor(rules.endHour)));
+  const startMin = startHour * 60;
+  const endMin = endHour * 60;
+  const step = Math.max(15, Math.min(180, Math.floor(rules.slotIntervalMinutes) || 60));
+  const slots: string[] = [];
+
+  for (let totalMin = startMin; totalMin <= endMin; totalMin += step) {
+    const h24 = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
+    const period = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+    const mm = String(m).padStart(2, '0');
+    slots.push(`${h12}:${mm} ${period}`);
+  }
+  return slots;
+}
+
+/**
+ * Helper: replaces `{token}` placeholders in notification and copy templates.
+ */
+export function interpolateTemplate(
+  template: string,
+  values: Record<string, string | number | undefined | null>
+): string {
+  return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (_, key: string) => {
+    const val = values[key];
+    return val === undefined || val === null ? '' : String(val);
+  });
+}
+
+// ============================================================================
+// MASTER CLIENT CONFIGURATION — SWAP VALUES BELOW FOR EACH NEW CLIENT
+// ============================================================================
+export const siteConfig: SiteConfig = {
+  // 1. BRAND IDENTITY
+  brand: {
+    name: 'Apex Mobile Services', // <-- SWAP: Client business name
+    legalSuffix: 'L.L.C.', // <-- SWAP: L.L.C., Inc., Co., or ""
+    fullName: 'Apex Mobile Services L.L.C.', // <-- SWAP: Full legal business name
+    monogram: 'AMS', // <-- SWAP: 2-3 character fallback emblem monogram
+    confirmationCodePrefix: 'AMS', // <-- SWAP: 2-5 letter prefix for booking codes (e.g., AMS-4821)
+    tagline: 'Skip The Waiting Room. On-Site Mobile Service Right At Your Door.', // <-- SWAP: Tagline
+    serviceCategory: 'Mobile Auto & Maintenance Services', // <-- SWAP: Industry category label
+    serviceNoun: 'mobile service', // <-- SWAP: e.g., "mobile oil change", "pressure wash", "detail"
+    serviceNounPlural: 'mobile services', // <-- SWAP: e.g., "mobile oil changes", "details"
+    logoUrl: '/assets/aistudio/Gemini_Generated_Image_aki6utaki6utaki6_376eb302.png', // <-- SWAP: Client logo path or URL
+    heroPhotoUrl: '/src/assets/images/hero_mobile_oil_service_1797220638013.jpg', // <-- SWAP: Hero banner photo
+    providerPhotoUrl: '/src/assets/images/mechanic_portrait_1797147278087.jpg', // <-- SWAP: Founder/technician portrait
+    introVideoUrl: '/assets/aistudio/gemini_generated_video_e26efbfb_d771cd49.mp4', // <-- SWAP: Optional intro video
+    enableIntroVideo: true, // <-- TOGGLE: Set false to disable first-visit splash video
+    faviconUrl: '/favicon.svg', // <-- SWAP: Client favicon URL
+    phoneDisplay: '(555) 234-8910', // <-- SWAP: Client phone display format
+    phoneHref: 'tel:5552348910', // <-- SWAP: Client phone tel: link
+    phonePolicyLabel: 'Call Only', // <-- SWAP: "Call Only" or "Call / Text"
+    phoneLabel: 'Call Only',
+    phoneSubtext: 'Direct local dispatch line — 8:00 AM – 5:00 PM',
+    email: 'marleygaubain@gmail.com', // <-- SWAP: Client contact & owner email
+    websiteUrl: 'https://www.apexmobileservices.example', // <-- SWAP: Client production URL
+    websiteDisplay: 'www.apexmobileservices.example', // <-- SWAP: Clean domain display
+    googleReviewsUrl:
+      'https://www.google.com/maps/search/?api=1&query=Apex+Mobile+Services+LLC', // <-- SWAP: Client Google Business review link
+    licenseInsuranceBadge: 'Licensed & Insured', // <-- SWAP: License/insurance credential badge
+    licenseBadge: 'Licensed & Insured',
+    leadProviderName: 'Jordan Vance', // <-- SWAP: Owner / Lead Technician name
+    leadSpecialistName: 'Jordan Vance',
+    leadProviderTitle: 'Founder & Lead Technician', // <-- SWAP: Owner role title
+    leadSpecialistTitle: 'Founder & Lead Technician',
+    leadSpecialistStats: '10+ Years Dealership & Mobile Service',
+    leadSpecialistCredentials: 'Licensed, Insured & Factory-Spec Equipped',
+    leadProviderBio: [
+      'Hi, I’m Jordan Vance, founder and lead technician of Apex Mobile Services L.L.C. With over a decade of hands-on dealership and independent service experience, I started this business with one clear goal: delivering meticulous, shop-grade maintenance without forcing busy families and professionals to lose half their day in a waiting room.',
+      'Before launching our mobile service van, I spent years watching customers get hit with surprise upsells, vague estimates, and multi-hour delays for routine preventive care. I built Apex Mobile Services to flip that experience upside down—flat-rate labor pricing, upfront itemized quotes sent before any work begins, and clean on-site service right in your driveway or workplace parking lot.',
+      'Every appointment is handled with commercial containment mats, calibrated tools, and strict attention to factory specifications. Whether you supply your own materials or have us bring OEM-grade parts to your door, you will always know the exact cost before you confirm.',
+      'Thank you for trusting a locally owned, licensed and insured mobile team. We look forward to keeping your schedule—and your equipment—running smoothly right at your doorstep.',
+    ].join('\n\n'), // <-- SWAP: Client founder/team story
+    loyaltyProgramName: 'VIP Rewards', // <-- SWAP: Customer loyalty program name
+    attribution: {
+      enabled: true, // <-- TOGGLE: Show or hide agency footer credit
+      prefixText: 'Created by',
+      agencyName: 'Aubain Design & Digital',
+      label: 'Created by Aubain Design & Digital',
+      url: 'https://aubaindesign.com',
+    },
+  },
+
+  // 2. DYNAMIC THEME ENGINE (Changing any hex or font here re-skins the entire site + Owner Portal)
+  theme: {
+    colors: {
+      primary: '#C62026', // <-- SWAP: Main brand accent / CTA color
+      primaryHover: '#8E1217', // <-- SWAP: Hover/pressed primary shade
+      primaryLight: '#E6393E', // <-- SWAP: Highlight primary shade
+      secondary: '#13294B', // <-- SWAP: Main dark structural color (header/footer/cards)
+      secondaryHover: '#0A182E', // <-- SWAP: Deep secondary shade
+      secondaryLight: '#21406E', // <-- SWAP: Elevated secondary surface
+      accent: '#C4CBD4', // <-- SWAP: Trim / metallic accent
+      background: '#E6E9EF', // <-- SWAP: Page background canvas
+      surface: '#F7F9FC', // <-- SWAP: Card & modal surface
+      surfaceMuted: '#EEF2F6', // <-- SWAP: Recessed input / secondary box background
+      textPrimary: '#13294B', // <-- SWAP: Primary ink color
+      textSecondary: '#4A5568', // <-- SWAP: Secondary / muted ink color
+      textOnPrimary: '#FFFFFF',
+      textOnSecondary: '#FFFFFF',
+      border: '#C4CBD4', // <-- SWAP: Standard card/input border
+      borderStrong: '#7E8794', // <-- SWAP: Strong divider / dark border
+      success: '#047857', // <-- SWAP: Confirmed / free / valid state ink
+      successSurface: '#ECFDF5',
+      successBorder: '#A7F3D0',
+      warning: '#B45309', // <-- SWAP: Pending / caution state ink
+      warningSurface: '#FFFBEB',
+      warningBorder: '#FDE68A',
+      error: '#B91C1C', // <-- SWAP: Declined / error state ink
+      errorSurface: '#FEF2F2',
+      errorBorder: '#FECACA',
+      info: '#1D4ED8', // <-- SWAP: En route / informational state ink
+      infoSurface: '#EFF6FF',
+      infoBorder: '#BFDBFE',
+    },
+    fonts: {
+      heading: '"Roboto Slab", Georgia, serif', // <-- SWAP: Heading font family
+      condensed: '"Oswald", "Plus Jakarta Sans", sans-serif', // <-- SWAP: Condensed label font
+      body: '"Plus Jakarta Sans", system-ui, -apple-system, sans-serif', // <-- SWAP: Body font family
+      mono: '"JetBrains Mono", ui-monospace, monospace',
+    },
+    borderRadius: {
+      button: '0.75rem', // <-- SWAP: e.g. '0.25rem' (sharp), '0.75rem' (modern), '9999px' (pill)
+      card: '1rem',
+      input: '0.5rem',
+    },
+    effects: {
+      enableMetallic3D: true, // <-- TOGGLE: true = 3D bevel/enamel finish, false = crisp flat theme
+      enableGlowEffects: true, // <-- TOGGLE: true = elevated button/emblem glow shadows
+    },
+  },
+
+  // 3. SEO & OPENGRAPH METADATA
+  seo: {
+    title: 'Apex Mobile Services L.L.C. | On-Site Mobile Service Booking', // <-- SWAP: Page <title>
+    description:
+      'On-site mobile maintenance at your home or workplace within a 20-mile driving radius. Flat-rate $35 Basic and $50 Full Service packages with upfront itemized quotes and live scheduling.', // <-- SWAP: Meta description
+    ogTitle: 'Apex Mobile Services L.L.C. | On-Site Mobile Service Booking',
+    ogDescription:
+      'Flat-rate on-site mobile service at your driveway or workplace. Request an upfront itemized quote and lock in your hourly arrival window online.',
+    ogImage: '/src/assets/images/hero_mobile_oil_service_1797220638013.jpg',
+    keywords: [
+      'mobile service',
+      'on-site maintenance',
+      'driveway service',
+      'flat-rate mobile technician',
+      'local appointment booking',
+    ],
+  },
+
+  // 4. NAVIGATION TABS & CTA LABELS
+  navigation: {
+    tabs: [
+      { key: 'home', label: 'How It Works', showInHeader: true, showInFooter: true },
+      { key: 'book-now', label: 'Book Now', showInHeader: true, showInFooter: true },
+      { key: 'services', label: 'Packages', showInHeader: true, showInFooter: true },
+      { key: 'service-area', label: 'Service Area', showInHeader: true, showInFooter: true },
+      { key: 'meet-mechanic', label: 'Meet The Pro', showInHeader: true, showInFooter: true },
+      { key: 'faq', label: 'FAQ', showInHeader: true, showInFooter: true },
+      { key: 'testimonials', label: 'Reviews', showInHeader: true, showInFooter: true },
+      { key: 'account', label: 'My Account', showInHeader: true, showInFooter: true },
+      { key: 'contact', label: 'Contact', showInHeader: false, showInFooter: true },
+    ],
+    homeLabel: 'Home',
+    howItWorksLabel: 'How It Works',
+    servicesLabel: 'Services & Pricing',
+    bookNowLabel: 'Book Now',
+    testimonialsLabel: 'Reviews',
+    primaryCtaLabel: 'Book Now',
+    secondaryCtaLabel: 'View Packages',
+    accountLabel: 'My Account',
+    ownerPortalLabel: 'Owner Portal',
+  },
+
+  // 5. HERO SECTION COPY
+  hero: {
+    eyebrow: 'On-Site Mobile Dispatch · Upfront Itemized Quotes',
+    headline: 'Skip The Waiting Room. Professional Mobile Service Right At Your Door.',
+    headlinePrimary: 'Skip The Waiting Room.',
+    headlineAccent: 'On-Site Mobile Service Right At Your Door.',
+    subheadline:
+      'Clean, convenient on-site service at your home or workplace—flat-rate labor ($35 Basic or $50 Full Service), upfront itemized quotes before you confirm, zero hidden fees.',
+    primaryCta: 'Request Free Quote',
+    secondaryCta: 'Compare Packages',
+    trustBadges: [
+      'Licensed & Insured',
+      'Free Dispatch Within 5 Mi',
+      'Upfront Quotes — Pay After Service',
+      'Zero-Mess Containment Mats',
+    ],
+    proofStats: [
+      { value: '$35 / $50', label: 'Flat-Rate Labor' },
+      { value: '5 Miles', label: 'Free Local Dispatch' },
+      { value: '0 Mess', label: 'Containment Mats' },
+    ],
+    quickBookTitle: 'Start Your Instant Estimate',
+    quickBookSubtitle:
+      'Enter your details below to jump straight into booking with your information pre-filled.',
+  },
+
+  // 6. COPY, HOW IT WORKS, FAQS, AND CONFIRMATION MESSAGES
+  copy: {
+    howItWorksEyebrow: 'Simple, Transparent On-Site Process',
+    howItWorksTitle: 'How On-Site Booking Works',
+    howItWorksSubtitle:
+      'No waiting rooms, no surprise invoices. Review your exact total before locking in your arrival window.',
+    howItWorksSteps: [
+      {
+        number: '01',
+        title: 'Submit Service Details & Preferred Hour',
+        description:
+          'Choose your flat-rate package, enter your service details (or decode your VIN), and pick an open hourly arrival window from 8:00 AM to 5:00 PM.',
+        icon: 'calendar',
+      },
+      {
+        number: '02',
+        title: 'Approve Your Upfront Itemized Quote',
+        description:
+          'We verify exact specs, parts/materials, and driving distance, then send a clear itemized quote to My Appointments for one-tap approval.',
+        icon: 'shield',
+      },
+      {
+        number: '03',
+        title: 'We Come Right To Your Door',
+        description:
+          'Once confirmed, your hour is locked on our schedule. We arrive on time with clean containment mats and complete your service on-site.',
+        icon: 'map-pin',
+      },
+      {
+        number: '04',
+        title: 'Pay Only After Service Is Complete',
+        description:
+          'Inspect the finished work with zero pressure—pay conveniently via Cash, Card, Venmo, or Zelle only after you are 100% satisfied.',
+        icon: 'award',
+      },
+    ],
+    howItWorks: {
+      eyebrow: 'Simple 3-Step Process',
+      heading: 'How On-Site Booking Works',
+      subheading:
+        'No waiting rooms, no surprise invoices. Review your exact total before locking in your arrival window.',
+      steps: [
+        {
+          number: '01',
+          title: 'Submit Service Details & Preferred Hour',
+          description:
+            'Choose your flat-rate package, enter your service details (or decode your VIN), and pick an open hourly arrival window from 8:00 AM to 5:00 PM.',
+          icon: 'calendar',
+        },
+        {
+          number: '02',
+          title: 'Approve Your Upfront Itemized Quote',
+          description:
+            'We verify exact specs, parts/materials, and driving distance, then send a clear itemized quote to My Appointments (and SMS/email if requested) for one-tap approval.',
+          icon: 'clipboard',
+        },
+        {
+          number: '03',
+          title: 'We Come To You & Complete The Job',
+          description:
+            'Once confirmed, your hour is locked on our schedule. We arrive on time with clean containment mats, complete your service, and collect payment only after you are satisfied.',
+          icon: 'truck',
+        },
+      ],
+    },
+    faq: [
+      {
+        question: 'How am I notified when my final quote is ready, and how do I confirm?',
+        answer:
+          'Once we verify your service specifications, required parts or materials, and exact travel distance, we prepare your itemized Labor + Materials + Travel quote. Signed-in customers see live updates right inside My Appointments, and we can also send your quote via SMS or email so you can Confirm or Decline with zero pressure.',
+      },
+      {
+        question: "What's the difference between the $35 Basic Service and $50 Full Service Package?",
+        answer:
+          'Both cover our flat-rate mobile labor, free mobile dispatch within 5 miles of our local hub ($3.00/mi beyond 5 miles), multi-point safety checks, and $0.00 FREE installation labor on eligible add-ons. Upgrading to the $50.00 Full Service Package adds comprehensive fluid top-offs and an expanded preventive inspection.',
+      },
+      {
+        question: 'What hourly appointment times are available?',
+        answer:
+          'We offer hourly arrival windows on the hour from 8:00 AM through 5:00 PM. Confirmed bookings automatically lock that hour to prevent double-booking. If your plans change, you can reschedule to any open slot inside My Appointments.',
+      },
+      {
+        question: 'Can I provide my own supplies/parts, or request specific brands?',
+        answer:
+          'Yes! You can provide your own parts or supplies and pay ONLY the flat-rate service labor fee (plus any extended travel beyond 5 miles), OR have our technician supply everything and note preferred brands during booking. Brand requests are preferences subject to local availability and are confirmed in your itemized quote.',
+      },
+      {
+        question: 'Are you licensed & insured, and how do you keep my property clean?',
+        answer:
+          'Yes! We are fully licensed and insured. We deploy commercial protective ground mats, sealed catch containers, and clean up thoroughly after every appointment. All used materials are hauled away for responsible recycling, and payment is collected only after service is complete.',
+      },
+      {
+        question: 'How does mobile dispatch travel pricing work across your 20-mile service area?',
+        answer:
+          'Mobile dispatch is completely FREE ($0.00) within 5.0 driving miles of our local dispatch hub. Beyond 5.0 miles, extended travel is $3.00 per one-way driving mile across our standard 20-mile driving area. Addresses past 20 miles can still be submitted for custom extended-range review.',
+      },
+      {
+        question: 'Do you back your mobile work with a workmanship guarantee?',
+        answer:
+          'Yes. Every completed appointment is backed by our workmanship guarantee. All fasteners, fluids, and components are double-checked before we leave, and if you ever have a follow-up question, reach out through our Contact Form right away and we will make it right.',
+      },
+    ],
+    bookingConfirmation: {
+      badge: 'Estimate Request Received',
+      title: 'Your Quote Request Is In!',
+      subtitle:
+        'We are verifying exact specifications and preparing your upfront itemized quote. No payment is due now.',
+      nextStepNote:
+        'Watch My Appointments for your live itemized quote—confirm or decline with one tap to lock in your arrival slot.',
+      paymentPolicyNote: 'Pay only after service is completed (Cash, Card, Venmo, or Zelle).',
+    },
+    intake: {
+      assetSectionTitle: 'Vehicle & Service Details',
+      assetSectionSubtitle:
+        'Provide your vehicle or project specifications so we can prepare an accurate, upfront itemized quote.',
+      providerNoun: 'Technician',
+      locationNoun: 'Driveway or Workplace',
+      streetPlaceholder: 'e.g. 7420 S University Blvd',
+      zipPlaceholder: 'e.g. 80111',
+      notesPlaceholder:
+        'Gate code, parking stall, special access instructions, or service notes...',
+      serviceGradeLabel: 'Preferred Oil / Service Grade',
+      supplyOptionLabel: 'Parts & Materials Option',
+      generalScopeLabel: 'Service Scope / Property or Equipment Details',
+      generalScopePlaceholder:
+        'Describe the job, square footage, equipment model, or special requirements...',
+    },
+    contactTopics: [
+      'General Question',
+      'Quote or Materials Inquiry',
+      'Extended Service Area (>20 mi)',
+      'Multi-Unit / Fleet / Commercial Service',
+      'Workmanship Warranty & Follow-Up',
+    ],
+    testimonials: {
+      heading: 'Verified Local Customer Reviews',
+      subheading:
+        'Real feedback from busy homeowners, families, and commuters who skipped the waiting room.',
+      serviceOptions: [
+        'Full Service Package ($50)',
+        'Basic Service ($35)',
+        'Multi-Vehicle / Fleet Service',
+        'Mobile Maintenance & Add-Ons',
+      ],
+      cityPlaceholder: 'e.g. Centennial, Littleton, Highlands Ranch',
+      assetPlaceholder: 'e.g. 2021 Honda CR-V or Residential Driveway',
+    },
+    workmanshipGuarantee: {
+      title: '100% On-Site Workmanship Guarantee',
+      description:
+        'Licensed, insured, zero-mess protective mats, factory-spec torque & inspection checks, and payment collected only after your service is complete.',
+    },
+    paymentMethodsSummary: 'Cash, Credit/Debit Card, Venmo & Zelle accepted after completion',
+  },
+
+  // 7. SERVICE AREA & TRAVEL RADIUS LOGIC
+  serviceArea: {
+    publicRegionSummary: 'South Metro & Surrounding Communities', // <-- SWAP: Client metro area label
+    publicRegionLabel: 'South Metro Area',
+    hubLabel: 'Centennial, CO 80111', // <-- SWAP: Client hub city, state & ZIP
+    hubCity: 'Centennial',
+    hubZip: '80111',
+    hubState: 'CO', // <-- SWAP: 2-letter state code
+    hubStateFull: 'Colorado', // <-- SWAP: Full state name
+    hubStateName: 'Colorado',
+    hubLat: 39.5807, // <-- SWAP: Internal dispatch hub latitude
+    hubLon: -104.8772, // <-- SWAP: Internal dispatch hub longitude
+    localZipPrefix: '', // <-- OPTIONAL: e.g. '80' for Colorado, or '' to allow nationwide ZIP geocoding
+    freeRadiusMiles: 5.0, // <-- SWAP: Miles included for $0.00 travel fee
+    travelRatePerMile: 3.0, // <-- SWAP: Per-mile fee past freeRadiusMiles
+    maxStandardRadiusMiles: 20.0, // <-- SWAP: Standard driving distance limit
+    regions: [
+      {
+        title: 'Core Hub & South Metro',
+        rangeLabel: '0–8 Mi Drive',
+        cities: [
+          'Centennial',
+          'Greenwood Village',
+          'Lone Tree',
+          'Englewood',
+          'Littleton',
+          'Cherry Hills Village',
+        ],
+      },
+      {
+        title: 'Highlands & West Corridor',
+        rangeLabel: '8–15 Mi Drive',
+        cities: [
+          'Highlands Ranch',
+          'Ken Caryl',
+          'Columbine',
+          'Sheridan',
+          'Bow Mar',
+          'Lakewood South',
+        ],
+      },
+      {
+        title: 'East & Southeast Metro',
+        rangeLabel: '10–18 Mi Drive',
+        cities: ['Parker', 'Aurora', 'Foxfield', 'Dove Valley', 'Stonegate', 'Meridian'],
+      },
+      {
+        title: 'North & Extended Metro',
+        rangeLabel: '15–20 Mi Drive',
+        cities: [
+          'Denver Tech Center',
+          'Glendale',
+          'Castle Pines',
+          'Wash Park',
+          'Cherry Creek',
+          'Morrison',
+        ],
+        outsideNote:
+          'Outside our standard 20-mile driving distance (such as Downtown Denver, Castle Rock, Golden, Arvada, Thornton, or Boulder)? Submit your request and we will confirm extended availability with your final quote.',
+      },
+    ],
+    zipLookup: {
+      '80111': { city: 'Centennial / Greenwood Village', lat: 39.6122, lon: -104.8825, drivingMiles: 2.4 },
+      '80112': { city: 'Centennial', lat: 39.5692, lon: -104.8611, drivingMiles: 1.9 },
+      '80121': { city: 'Centennial / Littleton', lat: 39.6075, lon: -104.9502, drivingMiles: 4.5 },
+      '80122': { city: 'Centennial', lat: 39.5881, lon: -104.9614, drivingMiles: 4.9 },
+      '80124': { city: 'Lone Tree', lat: 39.5469, lon: -104.8886, drivingMiles: 3.4 },
+      '80110': { city: 'Englewood', lat: 39.6478, lon: -104.9878, drivingMiles: 7.8 },
+      '80113': { city: 'Englewood / Cherry Hills', lat: 39.6431, lon: -104.9597, drivingMiles: 6.4 },
+      '80120': { city: 'Littleton', lat: 39.6022, lon: -105.0166, drivingMiles: 8.6 },
+      '80126': { city: 'Highlands Ranch', lat: 39.5419, lon: -104.9572, drivingMiles: 6.8 },
+      '80129': { city: 'Highlands Ranch', lat: 39.5425, lon: -105.0022, drivingMiles: 9.2 },
+      '80130': { city: 'Highlands Ranch', lat: 39.5553, lon: -104.9225, drivingMiles: 4.6 },
+      '80134': { city: 'Parker', lat: 39.5186, lon: -104.7614, drivingMiles: 10.4 },
+      '80138': { city: 'Parker', lat: 39.5108, lon: -104.7128, drivingMiles: 13.5 },
+      '80014': { city: 'Aurora', lat: 39.6608, lon: -104.8358, drivingMiles: 7.5 },
+      '80015': { city: 'Aurora', lat: 39.6275, lon: -104.7825, drivingMiles: 8.8 },
+      '80016': { city: 'Aurora / Foxfield', lat: 39.5919, lon: -104.7486, drivingMiles: 9.6 },
+      '80108': { city: 'Castle Pines', lat: 39.4611, lon: -104.8958, drivingMiles: 10.8 },
+      '80237': { city: 'Denver Tech Center', lat: 39.6347, lon: -104.8961, drivingMiles: 4.7 },
+      '80222': { city: 'Denver', lat: 39.6717, lon: -104.9255, drivingMiles: 8.9 },
+      '80209': { city: 'Denver / Wash Park', lat: 39.7017, lon: -104.9661, drivingMiles: 12.1 },
+      '80206': { city: 'Cherry Creek / Denver', lat: 39.7294, lon: -104.9547, drivingMiles: 13.8 },
+      '80127': { city: 'Ken Caryl / Littleton', lat: 39.5794, lon: -105.1155, drivingMiles: 14.5 },
+      '80128': { city: 'Columbine', lat: 39.5858, lon: -105.0752, drivingMiles: 12.4 },
+      '80227': { city: 'Lakewood South', lat: 39.6678, lon: -105.0886, drivingMiles: 15.2 },
+      '80104': { city: 'Castle Rock', lat: 39.3722, lon: -104.8561, drivingMiles: 22.5 },
+      '80202': { city: 'Downtown Denver', lat: 39.7528, lon: -104.9995, drivingMiles: 21.4 },
+      '80401': { city: 'Golden', lat: 39.7555, lon: -105.2211, drivingMiles: 26.8 },
+      '80302': { city: 'Boulder', lat: 40.015, lon: -105.2705, drivingMiles: 42.5 },
+    },
+    cityLookup: [
+      { names: ['centennial'], label: 'Centennial, CO', lat: 39.5807, lon: -104.8772, drivingMiles: 2.1 },
+      { names: ['greenwood village'], label: 'Greenwood Village, CO', lat: 39.6172, lon: -104.9508, drivingMiles: 4.2 },
+      { names: ['lone tree'], label: 'Lone Tree, CO', lat: 39.5481, lon: -104.8886, drivingMiles: 3.4 },
+      { names: ['highlands ranch'], label: 'Highlands Ranch, CO', lat: 39.5539, lon: -104.9694, drivingMiles: 6.8 },
+      { names: ['englewood'], label: 'Englewood, CO', lat: 39.6478, lon: -104.9878, drivingMiles: 7.8 },
+      { names: ['littleton'], label: 'Littleton, CO', lat: 39.6133, lon: -105.0166, drivingMiles: 8.6 },
+      { names: ['parker'], label: 'Parker, CO', lat: 39.5186, lon: -104.7614, drivingMiles: 10.4 },
+      { names: ['aurora'], label: 'Aurora, CO', lat: 39.6608, lon: -104.8358, drivingMiles: 8.8 },
+      { names: ['castle pines'], label: 'Castle Pines, CO', lat: 39.4611, lon: -104.8958, drivingMiles: 10.8 },
+      { names: ['ken caryl'], label: 'Ken Caryl, CO', lat: 39.5794, lon: -105.1155, drivingMiles: 14.5 },
+      { names: ['columbine'], label: 'Columbine, CO', lat: 39.5858, lon: -105.0752, drivingMiles: 12.4 },
+      { names: ['lakewood'], label: 'Lakewood, CO', lat: 39.7047, lon: -105.0814, drivingMiles: 15.8 },
+      { names: ['denver'], label: 'Denver, CO', lat: 39.7392, lon: -104.9903, drivingMiles: 16.5 },
+      { names: ['castle rock'], label: 'Castle Rock, CO', lat: 39.3722, lon: -104.8561, drivingMiles: 22.5 },
+      { names: ['golden'], label: 'Golden, CO', lat: 39.7555, lon: -105.2211, drivingMiles: 26.8 },
+      { names: ['boulder'], label: 'Boulder, CO', lat: 40.015, lon: -105.2705, drivingMiles: 42.5 },
+    ],
+  },
+
+  // 8. DYNAMIC SERVICE PACKAGES (Edit names, prices, perks & features for ANY industry)
+  packages: [
+    {
+      id: 'full-service',
+      name: 'Full Service Package',
+      price: 50,
+      priceSubtext: 'flat-rate labor & travel',
+      badgeText: 'Most Popular',
+      popular: true,
+      description:
+        'Complete on-site mobile service with comprehensive 5-point fluid top-offs, safety checks, and complimentary add-on installation labor.',
+      shortPerks:
+        'Includes 5 fluid top-offs, tire pressure, battery check & $0.00 FREE add-on install labor',
+      features: [
+        'Complete on-site oil & filter service right at your location',
+        'Tire pressure adjustments & visual tread inspection',
+        'Battery health & terminal visual check',
+        '$0.00 FREE installation labor on eligible add-ons (parts quoted separately or customer-supplied)',
+        'Clean containment mats & full used-fluid disposal included',
+      ],
+      includedChecklist: [
+        { title: 'Coolant / Antifreeze', detail: 'Up to 1/2 gal where accessible' },
+        { title: 'Transmission Fluid', detail: 'Up to 1 qt. if equipped with dipstick' },
+        { title: 'Power Steering Fluid', detail: 'If equipped with hydraulic system' },
+        { title: 'Windshield Washer Fluid', detail: 'Up to 1 gal top-off' },
+        { title: 'Differential / Transfer Case', detail: 'Up to 1 qt. per unit if accessible' },
+      ],
+      footnote:
+        'Parts/oil are quoted upfront for approval—or supply your own parts and pay only the $50 flat labor rate (+ extended travel past 5 mi).',
+    },
+    {
+      id: 'basic-service',
+      name: 'Basic Service',
+      price: 35,
+      priceSubtext: 'flat-rate labor & travel',
+      badgeText: 'Essential',
+      popular: false,
+      description:
+        'Fast, affordable flat-rate mobile maintenance designed for routine intervals without the waiting room.',
+      shortPerks:
+        'Includes tire pressure adjustments, battery check & $0.00 FREE add-on install labor',
+      features: [
+        'Complete on-site oil & filter service right at your location',
+        'Tire pressure adjustments to door-jamb specification',
+        'Battery health & terminal visual check',
+        '$0.00 FREE installation labor on eligible add-ons (parts quoted separately or customer-supplied)',
+        'Clean containment mats & full used-fluid disposal included',
+      ],
+      footnote:
+        'Parts/oil are quoted upfront for approval—or supply your own parts and pay only the $35 flat labor rate (+ extended travel past 5 mi).',
+    },
+  ],
+
+  // 9. DYNAMIC ADD-ONS & MILEAGE/CONDITION-BASED RECOMMENDATIONS
+  addOns: [
+    {
+      id: 'addonAirFilter',
+      value: 'Engine Air Filter Replacement ($0 FREE Labor)',
+      title: 'Engine Air Filter Replacement',
+      shortName: 'Engine Air Filter',
+      subtitle: '$0.00 FREE Labor (parts not included)',
+      priceSubtext: 'FREE labor (parts quoted)',
+      price: 0,
+      description:
+        'Clean engine airflow swapped on-site with $0.00 installation labor when booked alongside any service package.',
+      helper: 'Provide your own filter or let us include it in your itemized quote',
+      supplyChoiceEnabled: true,
+      conditionTrigger: {
+        minMileage: 15000,
+        badge: '$0.00 FREE Labor',
+        recommendationTitle: 'Engine Air Filter Replacement ($0.00 Install Labor)',
+        recommendationDesc:
+          'Commonly inspected every 15k–30k miles to maintain clean airflow — $0.00 installation labor with your service (parts quoted separately).',
+      },
+    },
+    {
+      id: 'addonWipers',
+      value: 'Wiper Blade Replacement ($0 FREE Labor)',
+      title: 'Wiper Blade Replacement',
+      shortName: 'Wiper Blade Replacement',
+      subtitle: '$0.00 FREE Labor (parts not included)',
+      priceSubtext: 'FREE labor (parts quoted)',
+      price: 0,
+      description:
+        'Fresh front wiper blades installed at your doorstep with $0.00 installation labor—provide your own or let us bring OEM/Bosch blades.',
+      helper: 'Provide your own blades or let us include them in your itemized quote',
+      supplyChoiceEnabled: true,
+      conditionTrigger: {
+        minMileage: 20000,
+        minAgeYears: 2,
+        badge: '$0.00 FREE Labor',
+        recommendationTitle: 'Wiper Blade Replacement ($0.00 Install Labor)',
+        recommendationDesc:
+          'Swap worn blades while we are already on-site — $0.00 installation labor (parts quoted separately).',
+      },
+    },
+  ],
+
+  // 10. SERVICE MATERIAL / SPEC OPTIONS (Used when itemized parts/automotive mode is enabled)
+  serviceSpecs: {
+    gradeOptions: [
+      { value: 'Full Synthetic', label: 'Full Synthetic' },
+      { value: 'High-Mileage Full Synthetic', label: 'High-Mileage Full Synthetic (75k+ Miles)' },
+      { value: 'Synthetic Blend', label: 'Synthetic Blend' },
+      { value: 'Conventional', label: 'Conventional' },
+      { value: 'Heavy-Duty / Diesel Synthetic', label: 'Heavy-Duty / Diesel Synthetic' },
+      {
+        value: 'Not sure / Recommend for my vehicle',
+        label: 'Not sure / Recommend for me',
+      },
+    ],
+    supplyOptions: [
+      {
+        value: 'Quote oil & filter for my vehicle',
+        label: 'Technician provides parts/materials — Quote sent for approval first',
+      },
+      {
+        value: "I'm providing my own oil & filter",
+        label: "I'm providing my own supplies/parts ($0.00 Customer-Supplied)",
+      },
+    ],
+    defaultBrandPreference: "No Preference / Technician's Choice",
+    oemPrimaryOption: 'OEM / Manufacturer Recommended',
+    oemPartOption: 'OEM / Factory Genuine',
+    otherBrandOption: 'Other (Specify Brand)',
+    primaryFluidBrands: [
+      "No Preference / Technician's Choice",
+      'OEM / Manufacturer Recommended',
+      'Mobil 1',
+      'Pennzoil',
+      'Valvoline',
+      'Castrol',
+      'Royal Purple',
+      'AMSOIL',
+    ],
+    primaryFilterBrands: [
+      "No Preference / Technician's Choice",
+      'OEM / Factory Genuine',
+      'WIX',
+      'Mobil 1',
+      'K&N',
+      'Bosch',
+      'Purolator',
+      'FRAM Ultra / Synthetic',
+    ],
+    secondaryFilterBrands: [
+      "No Preference / Technician's Choice",
+      'OEM / Factory Genuine',
+      'WIX',
+      'K&N',
+      'Bosch',
+      'Purolator',
+      'FRAM',
+    ],
+    accessoryBrands: [
+      "No Preference / Technician's Choice",
+      'OEM / Factory Genuine',
+      'Bosch (ICON / Evolution)',
+      'Rain-X',
+      'Michelin',
+      'Trico',
+      'PIAA',
+    ],
+    viscositySuggestions: [
+      '0W-16',
+      '0W-20',
+      '0W-30',
+      '0W-40',
+      '5W-20',
+      '5W-30',
+      '5W-40',
+      '10W-30',
+      '15W-40',
+    ],
+    accessorySizeOptions: [
+      '12"', '13"', '14"', '15"', '16"', '17"', '18"', '19"', '20"', '21"', '22"', '24"', '26"', '28"', '30"',
+    ],
+  },
+
+  // 11. BOOKING RULES & INDUSTRY FEATURE TOGGLES
+  bookingRules: {
+    startHour: 8, // <-- SWAP: 8 = 8:00 AM
+    endHour: 17, // <-- SWAP: 17 = 5:00 PM
+    slotIntervalMinutes: 60, // <-- SWAP: 60 (hourly) or 30 (half-hourly)
+    activeDaysOfWeek: [0, 1, 2, 3, 4, 5, 6], // <-- SWAP: 0=Sun..6=Sat (remove 0 to close Sundays)
+    hoursLabel: '8:00 AM – 5:00 PM Hourly Arrival Windows',
+    hoursDisplay: '8:00 AM – 5:00 PM',
+    activeDaysDisplay: '7 Days a Week',
+    features: {
+      enableVinDecoder: true, // <-- TOGGLE: false hides VIN/vehicle fields for non-auto businesses (notary, pressure wash, etc.)
+      enablePhotoUpload: true, // <-- TOGGLE: enables Owner Portal live photo/branding uploads
+      requireQuoteApproval: true, // <-- TOGGLE: true = quote approval flow before locking slot
+      enableLoyaltyProgram: true, // <-- TOGGLE: enables stamp card & referral codes
+      enableSavedProfiles: true, // <-- TOGGLE: enables My Garage / Saved Vehicles 1-tap autofill
+      enableTravelFees: true, // <-- TOGGLE: enables automatic distance & travel fee calculator
+      enableItemizedPartsBuilder: true, // <-- TOGGLE: enables itemized parts builder in Owner Portal
+    },
+    loyalty: {
+      stampsPerReward: 4,
+      rewardCreditDollars: 35,
+      rewardCreditUsd: 35,
+      rewardCreditLabel: 'labor credit',
+      referralDiscountDollars: 5,
+      referralDiscountUsd: 5,
+      maxHistoryEntries: 60,
+    },
+  },
+
+  // 12. OWNER PORTAL CONFIGURATION & NOTIFICATION TEMPLATES
+  ownerPortal: {
+    dashboardTitle: 'Owner & Dispatch Portal',
+    loginSubtitle:
+      'Authorized staff portal for quote dispatch, live schedule management, accounting receipts, loyalty tracking, and live site branding.',
+    portalRoute: '/owner',
+    authHelperNote:
+      'Staff passwords and PIN overrides are verified server-side via environment variables (OWNER_MAINTENANCE_PASSWORD / OWNER_OPERATOR_PASSWORD).',
+    ownerAdminEmail: 'marleygaubain@gmail.com', // <-- SWAP: Verified Google account email matching firestore.rules
+    notifications: {
+      quoteSmsTemplate:
+        'Hi {firstName}! {businessName} quote ready for {vehicleTitle} ({code}) on {date} at {timeFrame}: Labor ${laborPrice} + Parts/Materials ${partsQuote} | {travelLine} | Total ${total}.{noteLine} Open My Appointments on our site to Confirm or reply here!',
+      quoteEmailSubjectTemplate:
+        'Your On-Site Service Quote ({code}) — ${total} Total | {businessName}',
+      quoteEmailIntroTemplate:
+        'Thank you for reaching out to {businessName}. I have verified the specifications for your {vehicleTitle} and put together your upfront, itemized mobile service quote below—zero hidden fees and zero waiting room.',
+      statusConfirmedIntro:
+        'Your on-site service for {vehicleTitle} is confirmed on our schedule. Please ensure clear, safe access to the service area before our arrival window.',
+      statusConfirmedNextStep:
+        'We will send another update when your technician is en route. Payment is collected only after your service is complete.',
+      statusEnRouteIntro:
+        'Your mobile technician ({ownerName}) is currently headed to your service location for {vehicleTitle}. Please keep any required keys or access details handy.',
+      statusEnRouteNextStep:
+        'Call us directly ({phonePolicy}) at {phone} if there are any gate codes or last-minute parking instructions.',
+      statusCompletedIntro:
+        'Thank you for trusting {businessName} with your {vehicleTitle}! Your on-site service is complete. If you are a {loyaltyProgramName} member, your loyalty progress updates automatically in your account.',
+      statusCompletedNextStep:
+        'You can view your service history, check your {loyaltyProgramName} stamps, or leave a quick review anytime on our website.',
+      statusCancelledIntro:
+        'This is a confirmation that booking {code} for {vehicleTitle} ({date} at {timeFrame}) has been cancelled and your time slot has been released.',
+      statusCancelledNextStep:
+        'Whenever you are ready, you can book a new arrival window online in under a minute.',
+    },
+  },
+};
+
+export default siteConfig;
