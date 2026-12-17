@@ -36,7 +36,7 @@ import {
 import { BrandLogo } from './BrandLogo';
 
 export type NavDropdownKey = 'home' | 'services' | 'book' | 'testimonials' | 'account';
-export type AccountSubTabIntent = 'appointments' | 'saved' | 'referrals';
+export type AccountSubTabIntent = 'appointments' | 'messages' | 'saved' | 'referrals';
 export type HomeSectionId = 'overview' | 'why-choose-us' | 'current-specials' | 'loan-signings';
 
 export interface NavigateOptions {
@@ -51,6 +51,7 @@ interface HeaderProps {
   onOpenLoanSigningModal?: () => void;
   notifications: CustomerNotification[];
   activeBookingsCount: number;
+  unreadMessagesCount?: number;
   onMarkAllRead: () => void;
   onClearNotifs: () => void;
   onSelectNotification: (notif: CustomerNotification) => void;
@@ -75,6 +76,7 @@ export function Header({
   onOpenLoanSigningModal,
   notifications,
   activeBookingsCount,
+  unreadMessagesCount = 0,
   onMarkAllRead,
   onClearNotifs,
   onSelectNotification,
@@ -745,6 +747,35 @@ export function Header({
                   <button
                     type="button"
                     role="menuitem"
+                    onClick={() =>
+                      handleNavClick('appointments', { accountIntent: 'messages' })
+                    }
+                    className="w-full text-left px-4 py-2.5 hover:bg-surface-muted transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Mail
+                        className="w-4 h-4 text-primary shrink-0"
+                        aria-hidden="true"
+                      />
+                      <div>
+                        <span className="block text-sm font-bold text-text-primary">
+                          Messages
+                        </span>
+                        <span className="block text-xs text-text-secondary">
+                          Direct 1-on-1 chat history with Georgina
+                        </span>
+                      </div>
+                    </div>
+                    {unreadMessagesCount > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-[#C62026] text-white text-[10px] font-mono font-bold shrink-0">
+                        {unreadMessagesCount}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
                     onClick={() => handleNavClick('appointments', { accountIntent: 'saved' })}
                     className="w-full text-left px-4 py-2.5 hover:bg-surface-muted transition-colors flex items-center gap-3 cursor-pointer"
                   >
@@ -771,10 +802,10 @@ export function Header({
                     <Gift className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
                     <div>
                       <span className="block text-sm font-bold text-primary">
-                        Refer &amp; Earn ($10 Off Travel)
+                        Refer &amp; Earn · Get $10, Give $10
                       </span>
                       <span className="block text-xs text-text-secondary">
-                        Share your referral code &amp; track travel credits
+                        Give $10 off travel &amp; earn $10 travel credits
                       </span>
                     </div>
                   </button>
@@ -965,6 +996,18 @@ export function Header({
                 </button>
                 <button
                   type="button"
+                  onClick={() => handleNavClick('appointments', { accountIntent: 'messages' })}
+                  className="w-full text-left px-3 py-2 rounded-lg text-sm text-on-secondary/90 hover:bg-secondary-light font-semibold flex items-center justify-between"
+                >
+                  <span>Messages with Georgina</span>
+                  {unreadMessagesCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#C62026] text-white text-[10px] font-mono font-bold">
+                      {unreadMessagesCount}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
                   onClick={() => handleNavClick('appointments', { accountIntent: 'saved' })}
                   className="w-full text-left px-3 py-2 rounded-lg text-sm text-on-secondary/90 hover:bg-secondary-light font-semibold"
                 >
@@ -975,7 +1018,7 @@ export function Header({
                   onClick={() => handleNavClick('appointments', { accountIntent: 'referrals' })}
                   className="w-full text-left px-3 py-2 rounded-lg text-sm text-primary-light hover:bg-secondary-light font-semibold"
                 >
-                  Refer &amp; Earn ($10 Travel Credit)
+                  Refer &amp; Earn · Get $10, Give $10
                 </button>
               </div>
             )}

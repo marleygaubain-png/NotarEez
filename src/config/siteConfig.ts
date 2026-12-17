@@ -90,7 +90,7 @@ export interface CustomerNotification {
   bookingId: string;
   title: string;
   message: string;
-  type: 'booking' | 'status' | 'inquiry';
+  type: 'booking' | 'status' | 'inquiry' | 'message';
   timestamp: number;
   unread: boolean;
 }

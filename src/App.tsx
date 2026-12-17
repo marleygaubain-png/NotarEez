@@ -6,6 +6,7 @@ import {
   type ClientUserProfile,
   type ContactInquiry,
   type DateSlotBlocks,
+  type DirectThread,
   type EmailDeliveryLogEntry,
   type PaymentMethodId,
   type PayoutMethodId,
@@ -54,9 +55,17 @@ import LoanSigningQuoteModal from './components/LoanSigningQuoteModal';
 import { IzzyChatbot } from './components/IzzyChatbot';
 import {
   dispatchBookingEmail,
+  dispatchDirectMessageEmail,
   dispatchInquiryEmail,
   type DispatchEmailResponse,
 } from './services/emailDispatchService';
+import {
+  appendDirectMessageToThread,
+  deriveDirectThreadId,
+  doesThreadBelongToClient,
+  ensureDirectThreadForCustomer,
+  markDirectThreadReadInFirestore,
+} from './services/directMessagingService';
 import {
   ensureClientUserProfile,
   signOutClient,
@@ -76,11 +85,13 @@ import { CheckCircle2, Info, X } from 'lucide-react';
 import { auth, db } from './lib/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import {
-  addDoc,
   collection,
   deleteDoc,
   doc,
+  limit,
   onSnapshot,
+  orderBy,
+  query,
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
@@ -94,6 +105,7 @@ const PAYMENTS_CONFIG_CACHE_KEY = 'notareez_payment_methods';
 const REFERRAL_PROFILES_CACHE_KEY = 'notareez_referral_profiles';
 const REFERRALS_CACHE_KEY = 'notareez_referrals';
 const PAYOUT_REQUESTS_CACHE_KEY = 'notareez_payout_requests';
+const DIRECT_THREADS_CACHE_KEY = 'notareez_direct_threads';
 
 function mergePaymentConfig(
   raw?: Partial<AcceptedPaymentsConfig> | null
@@ -284,6 +296,15 @@ export default function App() {
     }
   });
 
+  const [directThreads, setDirectThreads] = useState<DirectThread[]>(() => {
+    try {
+      const stored = localStorage.getItem(DIRECT_THREADS_CACHE_KEY);
+      return stored ? JSON.parse(stored) : [];
+    } catch {
+      return [];
+    }
+  });
+
   const activeReferralProfile = useMemo(() => {
     if (!currentClientUser) return null;
     return referralProfiles.find((p) => p.uid === currentClientUser.uid) || null;
@@ -299,9 +320,10 @@ export default function App() {
     };
   }, [currentClientUser, activeReferralProfile]);
 
-  // Track previous booking & inquiry snapshots to trigger live banners + website push notifications
+  // Track previous booking, inquiry & direct thread snapshots to trigger live banners + push notifications
   const prevBookingsMapRef = useRef<Map<string, Booking>>(new Map());
   const prevInquiriesMapRef = useRef<Map<string, ContactInquiry>>(new Map());
+  const prevDirectThreadsMapRef = useRef<Map<string, DirectThread>>(new Map());
   const recentBookingIdsRef = useRef<string[]>(recentBookingIds);
   recentBookingIdsRef.current = recentBookingIds;
   const currentClientUserRef = useRef<ClientUserProfile | null>(currentClientUser);
@@ -418,6 +440,9 @@ export default function App() {
       } else if (rawHash === 'appointments') {
         setAccountSubTab('appointments');
         setActiveTab('appointments');
+      } else if (rawHash === 'messages') {
+        setAccountSubTab('messages');
+        setActiveTab('appointments');
       } else if (rawHash === 'testimonials') {
         setActiveTab('testimonials');
       } else if (rawHash === 'book' || rawHash === 'book-now') {
@@ -512,29 +537,6 @@ export default function App() {
                   setActiveTab('appointments');
                 },
               });
-            } else if (
-              (b.unreadByClientCount || 0) > (prev.unreadByClientCount || 0) &&
-              b.lastMessageSender === 'owner'
-            ) {
-              const title = `New Message from Georgina (#${b.id})`;
-              const sub = b.lastMessagePreview || 'Open My Account to read and reply.';
-              setLiveBanner({ bookingId: b.id, title, sub });
-              addNotification({
-                bookingId: b.id,
-                title,
-                message: sub,
-                type: 'status',
-              });
-              sendWebsitePushNotification({
-                title,
-                body: sub,
-                tag: `chat-${b.id}`,
-                onClick: () => {
-                  setHighlightBookingId(b.id);
-                  setAccountSubTab('appointments');
-                  setActiveTab('appointments');
-                },
-              });
             } else if (prev.estimatedTotal !== b.estimatedTotal) {
               const title = `Updated Travel & Total Quote for ${b.id}`;
               const sub = `New Total: $${b.estimatedTotal.toFixed(2)} (Travel $${b.estimatedTravelFee.toFixed(2)})`;
@@ -559,7 +561,7 @@ export default function App() {
           }
         }
 
-        // Notify owner in browser via website push when a new booking or client message arrives
+        // Notify owner in browser via website push when a new booking arrives
         if (prevBookingsMapRef.current.size > 0 && isOwnerModeRef.current) {
           for (const b of list) {
             const prev = prevBookingsMapRef.current.get(b.id);
@@ -568,15 +570,6 @@ export default function App() {
                 title: `New Booking Request #${b.id}`,
                 body: `${b.clientName} · ${b.date} at ${b.timeSlot} ($${b.estimatedTotal.toFixed(2)})`,
                 tag: `owner-new-${b.id}`,
-              });
-            } else if (
-              (b.unreadByOwnerCount || 0) > (prev.unreadByOwnerCount || 0) &&
-              b.lastMessageSender === 'client'
-            ) {
-              sendWebsitePushNotification({
-                title: `Client Message from ${b.clientName}`,
-                body: b.lastMessagePreview || 'Open Messages in Owner Portal',
-                tag: `owner-chat-${b.id}`,
               });
             }
           }
@@ -616,52 +609,14 @@ export default function App() {
             new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
         );
 
-        if (prevInquiriesMapRef.current.size > 0) {
-          const authUser = currentClientUserRef.current;
-          const authEmail = authUser?.email?.toLowerCase().trim();
+        if (prevInquiriesMapRef.current.size > 0 && isOwnerModeRef.current) {
           for (const inq of list) {
             const prev = prevInquiriesMapRef.current.get(inq.id);
-            if (!prev && isOwnerModeRef.current) {
+            if (!prev) {
               sendWebsitePushNotification({
                 title: `New Inquiry from ${inq.name}`,
                 body: inq.message.slice(0, 110),
                 tag: `owner-inq-${inq.id}`,
-              });
-            } else if (
-              prev &&
-              authUser &&
-              (inq.userId === authUser.uid || (authEmail && inq.email.toLowerCase() === authEmail)) &&
-              (inq.unreadByClientCount || 0) > (prev.unreadByClientCount || 0) &&
-              inq.lastMessageSender === 'owner'
-            ) {
-              const title = `Georgina Replied to Inquiry #${inq.id}`;
-              const sub = inq.lastMessagePreview || 'Sign in to My Account to reply.';
-              setLiveBanner({ bookingId: inq.id, title, sub });
-              addNotification({
-                bookingId: inq.id,
-                title,
-                message: sub,
-                type: 'inquiry',
-              });
-              sendWebsitePushNotification({
-                title,
-                body: sub,
-                tag: `inq-chat-${inq.id}`,
-                onClick: () => {
-                  setAccountSubTab('appointments');
-                  setActiveTab('appointments');
-                },
-              });
-            } else if (
-              prev &&
-              isOwnerModeRef.current &&
-              (inq.unreadByOwnerCount || 0) > (prev.unreadByOwnerCount || 0) &&
-              inq.lastMessageSender === 'client'
-            ) {
-              sendWebsitePushNotification({
-                title: `Inquiry Reply from ${inq.name}`,
-                body: inq.lastMessagePreview || 'Open Pending Inquiries to reply',
-                tag: `owner-inq-chat-${inq.id}`,
               });
             }
           }
@@ -676,6 +631,87 @@ export default function App() {
       },
       (error) => {
         console.error('Error syncing inquiries from Firestore:', error);
+      }
+    );
+    return () => unsubscribe();
+  }, []);
+
+  // 2b. Subscribe to Persistent 1-on-1 Direct Messaging Threads real-time
+  useEffect(() => {
+    const q = query(
+      collection(db, 'directThreads'),
+      orderBy('updatedAt', 'desc'),
+      limit(200)
+    );
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const list: DirectThread[] = [];
+        snapshot.forEach((docSnap) => {
+          list.push({ id: docSnap.id, ...docSnap.data() } as DirectThread);
+        });
+        list.sort(
+          (a, b) =>
+            new Date(b.lastMessageAt || b.updatedAt || b.createdAt || 0).getTime() -
+            new Date(a.lastMessageAt || a.updatedAt || a.createdAt || 0).getTime()
+        );
+
+        if (prevDirectThreadsMapRef.current.size > 0) {
+          const authUser = currentClientUserRef.current;
+          for (const thread of list) {
+            const prev = prevDirectThreadsMapRef.current.get(thread.id);
+            if (
+              authUser &&
+              doesThreadBelongToClient(thread, authUser) &&
+              (thread.unreadByClientCount || 0) > (prev?.unreadByClientCount || 0) &&
+              thread.lastMessageSender === 'owner'
+            ) {
+              const title = 'New Message from Georgina';
+              const sub =
+                thread.lastMessagePreview || 'Open My Account -> Messages to read and reply.';
+              setLiveBanner({ bookingId: 'MSG-' + thread.id, title, sub });
+              addNotification({
+                bookingId: 'MSG-' + thread.id,
+                title,
+                message: sub,
+                type: 'message',
+              });
+              sendWebsitePushNotification({
+                title,
+                body: sub,
+                tag: `direct-${thread.id}`,
+                onClick: () => {
+                  setAccountSubTab('messages');
+                  setActiveTab('appointments');
+                },
+              });
+            } else if (
+              isOwnerModeRef.current &&
+              (thread.unreadByOwnerCount || 0) > (prev?.unreadByOwnerCount || 0) &&
+              thread.lastMessageSender === 'client'
+            ) {
+              sendWebsitePushNotification({
+                title: `Direct Message from ${thread.customerName}`,
+                body: thread.lastMessagePreview || 'Open Messages Inbox in Owner Portal',
+                tag: `owner-direct-${thread.id}`,
+              });
+            }
+          }
+        }
+
+        const nextMap = new Map<string, DirectThread>();
+        for (const t of list) nextMap.set(t.id, t);
+        prevDirectThreadsMapRef.current = nextMap;
+
+        setDirectThreads(list);
+        try {
+          localStorage.setItem(DIRECT_THREADS_CACHE_KEY, JSON.stringify(list));
+        } catch {
+          // Ignore storage errors
+        }
+      },
+      (error) => {
+        console.warn('Error syncing directThreads from Firestore:', error);
       }
     );
     return () => unsubscribe();
@@ -1036,6 +1072,29 @@ export default function App() {
     // Record pending referral & deduct any applied client travel credit
     void recordBookingReferralAndCredit(newBooking);
 
+    // Ensure the customer's standalone 1-on-1 Direct Messaging thread exists
+    void ensureDirectThreadForCustomer({
+      uid: newBooking.userId,
+      name: newBooking.clientName,
+      email: newBooking.clientEmail,
+      phone: newBooking.clientPhone,
+    })
+      .then((ensured) => {
+        setDirectThreads((prev) => {
+          const exists = prev.some((t) => t.id === ensured.id);
+          const next = exists
+            ? prev.map((t) => (t.id === ensured.id ? ensured : t))
+            : [ensured, ...prev];
+          try {
+            localStorage.setItem(DIRECT_THREADS_CACHE_KEY, JSON.stringify(next));
+          } catch {
+            // Ignore storage errors
+          }
+          return next;
+        });
+      })
+      .catch(() => {});
+
     // Dispatch Resend booking_created emails (client confirmation + Georgina dispatch alert)
     const emailResp = await dispatchBookingEmail({
       event: 'booking_created',
@@ -1063,6 +1122,38 @@ export default function App() {
     } catch (error) {
       console.error('Error creating inquiry in Firestore:', error);
     }
+
+    // Seed the persistent 1-on-1 direct messaging thread so inquiry context stays visible even if converted/resolved
+    const inquiryTag =
+      newInquiry.inquiryType === 'loan_signing_quote'
+        ? 'Loan Signing Quote'
+        : 'Inquiry';
+    void appendDirectMessageToThread({
+      thread: {
+        uid: newInquiry.userId,
+        name: newInquiry.name,
+        email: newInquiry.email,
+        phone: newInquiry.phone,
+      },
+      text: `[${inquiryTag} #${newInquiry.id}] ${newInquiry.message}`,
+      senderRole: 'client',
+      senderName: newInquiry.name,
+    })
+      .then((updatedThread) => {
+        setDirectThreads((prev) => {
+          const exists = prev.some((t) => t.id === updatedThread.id);
+          const next = exists
+            ? prev.map((t) => (t.id === updatedThread.id ? updatedThread : t))
+            : [updatedThread, ...prev];
+          try {
+            localStorage.setItem(DIRECT_THREADS_CACHE_KEY, JSON.stringify(next));
+          } catch {
+            // Ignore storage errors
+          }
+          return next;
+        });
+      })
+      .catch(() => {});
 
     await dispatchInquiryEmail(newInquiry);
   };
@@ -1357,167 +1448,84 @@ export default function App() {
     );
   };
 
-  // Real-time 2-Way Chat message sender (Owner or Client)
-  const handleSendChatMessage = async (
-    booking: Booking,
-    text: string,
-    senderRole: 'owner' | 'client',
-    senderName: string
-  ) => {
-    const nowIso = new Date().toISOString();
-    const preview = text.trim().slice(0, 120);
+  // Persistent 1-on-1 Direct Messaging sender & read markers (Customer <-> Georgina)
+  const handleSendDirectMessage = useCallback(
+    async (
+      thread: DirectThread,
+      text: string,
+      senderRole: 'owner' | 'client',
+      senderName: string
+    ) => {
+      const updatedThread = await appendDirectMessageToThread({
+        thread: {
+          id: thread.id,
+          uid: thread.customerUid,
+          name: thread.customerName,
+          email: thread.customerEmail,
+          phone: thread.customerPhone,
+          unreadByOwnerCount: thread.unreadByOwnerCount,
+          unreadByClientCount: thread.unreadByClientCount,
+          messageCount: thread.messageCount,
+        },
+        text,
+        senderRole,
+        senderName,
+      });
 
-    await addDoc(collection(db, 'bookings', booking.id, 'messages'), {
-      bookingId: booking.id,
-      senderRole,
-      senderName,
-      text: text.trim(),
-      createdAt: nowIso,
-    });
-
-    const metaUpdate: Partial<Booking> = {
-      lastMessageAt: nowIso,
-      lastMessagePreview: preview,
-      lastMessageSender: senderRole,
-      unreadByOwnerCount:
-        senderRole === 'client' ? (booking.unreadByOwnerCount || 0) + 1 : 0,
-      unreadByClientCount:
-        senderRole === 'owner' ? (booking.unreadByClientCount || 0) + 1 : 0,
-    };
-
-    setBookings((prev) => {
-      const next = prev.map((b) => (b.id === booking.id ? { ...b, ...metaUpdate } : b));
-      localStorage.setItem('notareez_bookings', JSON.stringify(next));
-      return next;
-    });
-
-    try {
-      await updateDoc(doc(db, 'bookings', booking.id), stripUndefined(metaUpdate));
-    } catch (error) {
-      console.error('Error updating booking chat metadata in Firestore:', error);
-    }
-
-    const emailResp = await dispatchBookingEmail({
-      event: 'chat_message',
-      booking,
-      chat: { senderRole, senderName, text: text.trim() },
-    });
-    await appendEmailLogToBooking(booking.id, booking.emailLog, emailResp.results);
-    if (senderRole === 'owner' && emailResp.results[0]?.status !== 'skipped_cooldown') {
-      notifyEmailResult(emailResp, 'Chat Reply Sent');
-    }
-  };
-
-  const handleMarkChatRead = useCallback(
-    async (bookingId: string, viewerRole: 'owner' | 'client') => {
-      const patch =
-        viewerRole === 'owner'
-          ? { unreadByOwnerCount: 0 }
-          : { unreadByClientCount: 0 };
-
-      setBookings((prev) => {
-        const next = prev.map((b) => (b.id === bookingId ? { ...b, ...patch } : b));
-        localStorage.setItem('notareez_bookings', JSON.stringify(next));
+      setDirectThreads((prev) => {
+        const exists = prev.some((t) => t.id === updatedThread.id);
+        const next = exists
+          ? prev.map((t) => (t.id === updatedThread.id ? updatedThread : t))
+          : [updatedThread, ...prev];
+        next.sort(
+          (a, b) =>
+            new Date(b.lastMessageAt || b.updatedAt || b.createdAt || 0).getTime() -
+            new Date(a.lastMessageAt || a.updatedAt || a.createdAt || 0).getTime()
+        );
+        try {
+          localStorage.setItem(DIRECT_THREADS_CACHE_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore storage errors
+        }
         return next;
       });
-      try {
-        await updateDoc(doc(db, 'bookings', bookingId), patch);
-      } catch (err) {
-        console.warn('Could not reset unread chat counter:', err);
-      }
-    },
-    []
-  );
 
-  // Real-time 2-Way Inquiry Chat handlers (Owner or Authenticated Client)
-  const handleSendInquiryMessage = async (
-    inquiryId: string,
-    text: string,
-    senderRole: 'owner' | 'client',
-    senderName: string
-  ) => {
-    const nowIso = new Date().toISOString();
-    const preview = text.trim().slice(0, 120);
-
-    await addDoc(collection(db, 'inquiries', inquiryId, 'messages'), {
-      bookingId: inquiryId,
-      senderRole,
-      senderName,
-      text: text.trim(),
-      createdAt: nowIso,
-    });
-
-    const targetInq = inquiries.find((i) => i.id === inquiryId);
-    const metaUpdate: Partial<ContactInquiry> = {
-      lastMessageAt: nowIso,
-      lastMessagePreview: preview,
-      lastMessageSender: senderRole,
-      unreadByOwnerCount:
-        senderRole === 'client' ? (targetInq?.unreadByOwnerCount || 0) + 1 : 0,
-      unreadByClientCount:
-        senderRole === 'owner' ? (targetInq?.unreadByClientCount || 0) + 1 : 0,
-    };
-
-    setInquiries((prev) => {
-      const next = prev.map((i) => (i.id === inquiryId ? { ...i, ...metaUpdate } : i));
-      localStorage.setItem('notareez_inquiries', JSON.stringify(next));
-      return next;
-    });
-
-    try {
-      await updateDoc(doc(db, 'inquiries', inquiryId), stripUndefined(metaUpdate));
-    } catch (error) {
-      console.error('Error updating inquiry chat metadata in Firestore:', error);
-    }
-
-    if (targetInq) {
-      const syntheticBooking: Booking = {
-        id: targetInq.id,
-        userId: targetInq.userId,
-        clientName: targetInq.name,
-        clientEmail: targetInq.email,
-        clientPhone: targetInq.phone || 'Not provided',
-        serviceId: 'acknowledgment',
-        quantity: 1,
-        locationType: 'home',
-        customAddress: 'See Inquiry Notes',
-        distanceBracketId: 'under_10',
-        date: nowIso.slice(0, 10),
-        timeSlot: 'Inquiry Thread',
-        estimatedNotaryFee: 0,
-        estimatedTravelFee: 0,
-        estimatedTotal: 0,
-        status: 'pending_review',
-        createdAt: targetInq.createdAt,
-      };
-      const emailResp = await dispatchBookingEmail({
-        event: 'chat_message',
-        booking: syntheticBooking,
+      const emailResp = await dispatchDirectMessageEmail({
+        threadId: updatedThread.id,
+        customerName: updatedThread.customerName,
+        customerEmail: updatedThread.customerEmail,
+        customerPhone: updatedThread.customerPhone,
         chat: { senderRole, senderName, text: text.trim() },
       });
       if (senderRole === 'owner' && emailResp.results[0]?.status !== 'skipped_cooldown') {
-        notifyEmailResult(emailResp, 'Inquiry Reply Sent');
+        notifyEmailResult(emailResp, 'Direct Message Sent');
       }
-    }
-  };
+    },
+    [notifyEmailResult]
+  );
 
-  const handleMarkInquiryChatRead = useCallback(
-    async (inquiryId: string, viewerRole: 'owner' | 'client') => {
+  const handleMarkDirectThreadRead = useCallback(
+    async (thread: DirectThread, viewerRole: 'owner' | 'client') => {
+      const currentUnread =
+        viewerRole === 'owner' ? thread.unreadByOwnerCount : thread.unreadByClientCount;
+      if (!currentUnread || currentUnread <= 0) return;
+
       const patch =
         viewerRole === 'owner'
           ? { unreadByOwnerCount: 0 }
           : { unreadByClientCount: 0 };
 
-      setInquiries((prev) => {
-        const next = prev.map((i) => (i.id === inquiryId ? { ...i, ...patch } : i));
-        localStorage.setItem('notareez_inquiries', JSON.stringify(next));
+      setDirectThreads((prev) => {
+        const next = prev.map((t) => (t.id === thread.id ? { ...t, ...patch } : t));
+        try {
+          localStorage.setItem(DIRECT_THREADS_CACHE_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore storage errors
+        }
         return next;
       });
-      try {
-        await updateDoc(doc(db, 'inquiries', inquiryId), patch);
-      } catch (err) {
-        console.warn('Could not reset unread inquiry chat counter:', err);
-      }
+
+      await markDirectThreadReadInFirestore(thread, viewerRole);
     },
     []
   );
@@ -1612,13 +1620,35 @@ export default function App() {
       console.error('Error declining quote in Firestore:', error);
     }
 
-    await handleSendChatMessage(
-      updatedBooking,
-      'I declined the updated quote and would like to discuss adjusting the details or time.',
+    const threadId = deriveDirectThreadId({
+      email: booking.clientEmail,
+      uid: booking.userId,
+    });
+    const existingThread = directThreads.find(
+      (t) =>
+        t.id === threadId ||
+        t.customerEmail.toLowerCase() === booking.clientEmail.toLowerCase()
+    );
+    const targetThread: DirectThread = existingThread || {
+      id: threadId,
+      customerUid: booking.userId,
+      customerName: booking.clientName,
+      customerEmail: booking.clientEmail,
+      customerPhone: booking.clientPhone,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      unreadByOwnerCount: 0,
+      unreadByClientCount: 0,
+      messageCount: 0,
+    };
+
+    await handleSendDirectMessage(
+      targetThread,
+      `Regarding Booking #${booking.id}: I declined the updated quote and would like to discuss adjusting the details or time.`,
       'client',
       booking.clientName
     );
-    pushToast('Adjustment request sent to Georgina. You can also message her directly below.', 'info');
+    pushToast('Adjustment request sent to Georgina. Open Messages anytime to continue chatting.', 'info');
   };
 
   const handleResendReceiptEmail = async (booking: Booking) => {
@@ -2020,8 +2050,12 @@ export default function App() {
     } catch {
       // Ignore storage errors
     }
-    setHighlightBookingId(notif.bookingId);
-    setAccountSubTab('appointments');
+    if (notif.type === 'message' || notif.bookingId.startsWith('MSG-')) {
+      setAccountSubTab('messages');
+    } else {
+      setHighlightBookingId(notif.bookingId);
+      setAccountSubTab('appointments');
+    }
     setActiveTab('appointments');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -2085,10 +2119,9 @@ export default function App() {
             }
             onSendUpdatedQuote={handleSendUpdatedQuote}
             onConvertInquiryToBooking={handleConvertInquiryToBooking}
-            onSendChatMessage={handleSendChatMessage}
-            onMarkChatRead={handleMarkChatRead}
-            onSendInquiryMessage={handleSendInquiryMessage}
-            onMarkInquiryChatRead={handleMarkInquiryChatRead}
+            directThreads={directThreads}
+            onSendDirectMessage={handleSendDirectMessage}
+            onMarkDirectThreadRead={handleMarkDirectThreadRead}
             onResendReceiptEmail={handleResendReceiptEmail}
             onDeleteBooking={handleDeleteBooking}
             onDeleteInquiry={handleDeleteInquiry}
@@ -2131,6 +2164,16 @@ export default function App() {
     return norm !== 'completed' && norm !== 'cancelled';
   }).length;
 
+  const unreadClientMessagesCount = useMemo(() => {
+    if (!effectiveClientUser) return 0;
+    return directThreads.reduce((sum, thread) => {
+      if (doesThreadBelongToClient(thread, effectiveClientUser)) {
+        return sum + (thread.unreadByClientCount || 0);
+      }
+      return sum;
+    }, 0);
+  }, [directThreads, effectiveClientUser]);
+
   return (
     <div className="min-h-screen bg-background text-text-primary flex flex-col font-sans selection:bg-primary selection:text-on-primary scroll-smooth">
       {/* Full-Screen Gilded Welcome Intro (Fresh Home Tabs Only) */}
@@ -2143,16 +2186,18 @@ export default function App() {
         onOpenLoanSigningModal={() => setIsLoanSigningModalOpen(true)}
         notifications={notifications}
         activeBookingsCount={activeClientBookingsCount}
+        unreadMessagesCount={unreadClientMessagesCount}
         onMarkAllRead={handleMarkAllNotifsRead}
         onClearNotifs={handleClearNotifs}
         onSelectNotification={handleSelectNotification}
         liveBanner={liveBanner}
         onReviewBanner={() => {
-          if (liveBanner) {
+          const isMsgBanner = liveBanner?.bookingId.startsWith('MSG-');
+          if (liveBanner && !isMsgBanner) {
             setHighlightBookingId(liveBanner.bookingId);
           }
           setLiveBanner(null);
-          setAccountSubTab('appointments');
+          setAccountSubTab(isMsgBanner ? 'messages' : 'appointments');
           setActiveTab('appointments');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
@@ -2225,10 +2270,9 @@ export default function App() {
                 cancelReason: 'Cancelled by client from My Account portal',
               })
             }
-            onSendChatMessage={handleSendChatMessage}
-            onMarkChatRead={handleMarkChatRead}
-            onSendInquiryMessage={handleSendInquiryMessage}
-            onMarkInquiryChatRead={handleMarkInquiryChatRead}
+            directThreads={directThreads}
+            onSendDirectMessage={handleSendDirectMessage}
+            onMarkDirectThreadRead={handleMarkDirectThreadRead}
           />
         )}
 

@@ -163,6 +163,49 @@
         "paidAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "uid", "clientName", "amount", "method", "destination", "status", "createdAt"]
+    },
+    "DirectThread": {
+      "title": "DirectThread",
+      "description": "Standalone persistent 1-on-1 direct messaging thread between a customer and Georgina Aubain, decoupled from individual quotes or bookings.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "lastMessageAt": { "type": "string", "maxLength": 64 },
+        "lastMessagePreview": { "type": "string", "maxLength": 200 },
+        "lastMessageSender": { "type": "string", "enum": ["owner", "client"] },
+        "unreadByOwnerCount": { "type": "number" },
+        "unreadByClientCount": { "type": "number" },
+        "messageCount": { "type": "number" }
+      },
+      "required": [
+        "id",
+        "customerName",
+        "customerEmail",
+        "createdAt",
+        "updatedAt",
+        "unreadByOwnerCount",
+        "unreadByClientCount",
+        "messageCount"
+      ]
+    },
+    "DirectMessage": {
+      "title": "DirectMessage",
+      "description": "Immutable chronological message inside a customer's standalone 1-on-1 direct messaging thread.",
+      "type": "object",
+      "properties": {
+        "threadId": { "type": "string", "maxLength": 128 },
+        "senderRole": { "type": "string", "enum": ["owner", "client"] },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "text": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["threadId", "senderRole", "senderName", "text", "createdAt"]
     }
   },
   "firestore": {
@@ -170,13 +213,21 @@
       "schema": { "$ref": "#/entities/ClientUserProfile" },
       "description": "Private authenticated client account profiles (strictly owned by request.auth.uid)."
     },
+    "/directThreads/{threadId}": {
+      "schema": { "$ref": "#/entities/DirectThread" },
+      "description": "Persistent 1-on-1 customer-owner direct messaging threads decoupled from bookings/inquiries."
+    },
+    "/directThreads/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/DirectMessage" },
+      "description": "Persistent chronological message history for a customer's 1-on-1 thread."
+    },
     "/bookings/{bookingId}": {
       "schema": { "$ref": "#/entities/Booking" },
       "description": "Mobile notary bookings and travel quote lifecycle."
     },
     "/bookings/{bookingId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
-      "description": "Real-time 2-way communication thread for a booking."
+      "description": "Legacy per-booking communication thread."
     },
     "/inquiries/{inquiryId}": {
       "schema": { "$ref": "#/entities/ContactInquiry" },
@@ -184,7 +235,7 @@
     },
     "/inquiries/{inquiryId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
-      "description": "Real-time 2-way communication thread for an inquiry."
+      "description": "Legacy per-inquiry communication thread."
     },
     "/reviews/{reviewId}": {
       "schema": { "$ref": "#/entities/ClientReview" },

@@ -76,10 +76,18 @@ export interface EmailInquiryPayload {
   loanSigningDetails?: EmailLoanSigningDetails;
 }
 
+export interface EmailDirectThreadPayload {
+  id: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone?: string;
+}
+
 export interface SendEmailRequestBody {
   event: ServerEmailEventType;
   booking?: EmailBookingPayload;
   inquiry?: EmailInquiryPayload;
+  directThread?: EmailDirectThreadPayload;
   chat?: {
     senderRole: 'owner' | 'client';
     senderName: string;
@@ -468,6 +476,57 @@ function buildEmailsForEvent(
           ),
           html: clientHtml,
           replyTo: ownerEmail,
+        },
+      ],
+    };
+  }
+
+  if (event === 'chat_message' && body.directThread) {
+    const dt = body.directThread;
+    if (!isValidEmail(dt.customerEmail)) {
+      return { emails: [], validationError: 'Valid customerEmail is required for direct message.' };
+    }
+    if (!chat || !chat.text?.trim()) {
+      return { emails: [], validationError: 'Chat message text is required.' };
+    }
+    const isFromOwner = chat.senderRole === 'owner';
+    const targetEmail = isFromOwner ? dt.customerEmail.trim() : ownerEmail;
+    const replyToEmail = isFromOwner ? ownerEmail : dt.customerEmail.trim();
+    const targetUrl = isFromOwner ? `${siteUrl}/#messages` : `${siteUrl}/#owner`;
+    const recipientGreeting = isFromOwner ? `Hello ${dt.customerName},` : 'Hi Georgina,';
+
+    const html = renderEmailShell({
+      preheader: `New message from ${chat.senderName}: ${chat.text.slice(0, 80)}`,
+      badge: 'Direct Message',
+      title: isFromOwner
+        ? 'New Message from Georgina Aubain'
+        : `Direct Message from ${dt.customerName}`,
+      subtitle: `NotarEez Signing Services · Persistent Client Conversation`,
+      bodyHtml: `
+        <p style="margin:0 0 12px 0;">${escapeHtml(recipientGreeting)}</p>
+        <p style="margin:0 0 14px 0;">You have a new direct message in your NotarEez portal conversation:</p>
+        <div style="background-color:#181E2D;border-left:4px solid #D4B46A;border-radius:10px;padding:16px 18px;color:#FFFFFF;font-size:14px;line-height:1.6;white-space:pre-line;">
+          ${escapeHtml(chat.text.trim())}
+        </div>
+        <p style="margin:14px 0 0 0;font-size:12px;color:#9BA6BC;">
+          Reply anytime inside your Messages tab — your full conversation history stays saved permanently.
+        </p>
+      `,
+      ctaLabel: isFromOwner ? 'Open My Messages' : 'Reply in Owner Messages',
+      ctaUrl: targetUrl,
+    });
+
+    return {
+      emails: [
+        {
+          to: targetEmail,
+          subject: sanitizeHeaderText(
+            isFromOwner
+              ? `New Message from Georgina — NotarEez Signing Services`
+              : `Direct Message from ${dt.customerName} — NotarEez`
+          ),
+          html,
+          replyTo: replyToEmail,
         },
       ],
     };
@@ -1001,15 +1060,16 @@ export async function handleSendEmailRequest(
     process.env.OWNER_NOTIFICATION_EMAIL?.trim() || 'notareezsigning@gmail.com';
   const siteUrl = safeSiteUrl(process.env.PUBLIC_SITE_URL || process.env.APP_URL);
 
-  // Enforce 30-second server-side cooldown on rapid-fire chat messages per booking & sender
-  if (reqBody.event === 'chat_message' && reqBody.booking?.id && reqBody.chat?.senderRole) {
-    const cooldownKey = `${reqBody.booking.id}:${reqBody.chat.senderRole}`;
+  // Enforce 30-second server-side cooldown on rapid-fire chat messages per thread/booking & sender
+  const cooldownEntityId = reqBody.directThread?.id || reqBody.booking?.id;
+  if (reqBody.event === 'chat_message' && cooldownEntityId && reqBody.chat?.senderRole) {
+    const cooldownKey = `${cooldownEntityId}:${reqBody.chat.senderRole}`;
     const lastSentAt = chatCooldownMap.get(cooldownKey) || 0;
     const now = Date.now();
     if (now - lastSentAt < CHAT_COOLDOWN_MS) {
       const targetEmail =
         reqBody.chat.senderRole === 'owner'
-          ? reqBody.booking.clientEmail || 'client'
+          ? reqBody.directThread?.customerEmail || reqBody.booking?.clientEmail || 'client'
           : ownerEmail;
       return {
         httpStatus: 200,
@@ -1021,7 +1081,9 @@ export async function handleSendEmailRequest(
               id: makeLogId(),
               event: 'chat_message',
               to: targetEmail,
-              subject: `New Message on Booking #${reqBody.booking.id}`,
+              subject: reqBody.directThread
+                ? `Direct Message — NotarEez`
+                : `New Message on Booking #${cooldownEntityId}`,
               status: 'skipped_cooldown',
               timestamp: new Date().toISOString(),
             },

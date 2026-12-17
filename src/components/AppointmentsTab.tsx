@@ -41,6 +41,7 @@ import {
   CanonicalBookingStatus,
   ClientUserProfile,
   ContactInquiry,
+  DirectThread,
   NOTARY_SERVICES,
   PAYOUT_METHOD_LABELS,
   PAYMENT_METHOD_LABELS,
@@ -61,9 +62,12 @@ import {
   type SavedSigningProfile,
 } from '../config/siteConfig';
 import type { AccountSubTabIntent } from './Header';
-import { BookingChatPanel } from './BookingChatPanel';
-import { InquiryChatPanel } from './InquiryChatPanel';
+import { DirectChatPanel } from './DirectChatPanel';
 import { ClientAuthGate } from './ClientAuthGate';
+import {
+  deriveDirectThreadId,
+  doesThreadBelongToClient,
+} from '../services/directMessagingService';
 import {
   buildPaymentLaunchUrl,
   getEnabledPaymentMethods,
@@ -110,20 +114,14 @@ interface AppointmentsTabProps {
   onApproveQuote: (booking: Booking) => Promise<void>;
   onDeclineQuote: (booking: Booking) => Promise<void>;
   onCancelBooking: (booking: Booking) => Promise<void>;
-  onSendChatMessage: (
-    booking: Booking,
+  directThreads: DirectThread[];
+  onSendDirectMessage: (
+    thread: DirectThread,
     text: string,
     senderRole: 'owner' | 'client',
     senderName: string
   ) => Promise<void>;
-  onMarkChatRead: (bookingId: string, viewerRole: 'owner' | 'client') => void;
-  onSendInquiryMessage: (
-    inquiryId: string,
-    text: string,
-    senderRole: 'owner' | 'client',
-    senderName: string
-  ) => Promise<void>;
-  onMarkInquiryChatRead: (inquiryId: string, viewerRole: 'owner' | 'client') => void;
+  onMarkDirectThreadRead: (thread: DirectThread, viewerRole: 'owner' | 'client') => void;
 }
 
 const PROGRESS_STEPS: Array<{ key: CanonicalBookingStatus; label: string }> = [
@@ -219,17 +217,14 @@ export function AppointmentsTab({
   onApproveQuote,
   onDeclineQuote,
   onCancelBooking,
-  onSendChatMessage,
-  onMarkChatRead,
-  onSendInquiryMessage,
-  onMarkInquiryChatRead,
+  directThreads,
+  onSendDirectMessage,
+  onMarkDirectThreadRead,
 }: AppointmentsTabProps) {
   const [lookupQuery, setLookupQuery] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
 
-  // Per-booking & inquiry interactive state
-  const [openChatIds, setOpenChatIds] = useState<Record<string, boolean>>({});
-  const [openInquiryChatIds, setOpenInquiryChatIds] = useState<Record<string, boolean>>({});
+  // Per-booking interactive state
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
   const [selectedPayMethodByBooking, setSelectedPayMethodByBooking] = useState<
@@ -325,6 +320,28 @@ export function AppointmentsTab({
         inq.email.toLowerCase().trim() === authEmail
     );
   }, [inquiries, currentUser]);
+
+  // Persistent standalone 1-on-1 Direct Messaging thread for the signed-in customer
+  const clientDirectThread = useMemo<DirectThread | null>(() => {
+    if (!currentUser) return null;
+    const matched = directThreads.find((t) => doesThreadBelongToClient(t, currentUser));
+    if (matched) return matched;
+    const nowIso = new Date().toISOString();
+    return {
+      id: deriveDirectThreadId({ email: currentUser.email, uid: currentUser.uid }),
+      customerUid: currentUser.uid,
+      customerName: currentUser.name || currentUser.email.split('@')[0] || 'Client',
+      customerEmail: currentUser.email,
+      ...(currentUser.phone ? { customerPhone: currentUser.phone } : {}),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      unreadByOwnerCount: 0,
+      unreadByClientCount: 0,
+      messageCount: 0,
+    };
+  }, [currentUser, directThreads]);
+
+  const clientUnreadMessages = clientDirectThread?.unreadByClientCount || 0;
 
   // Referral stats for signed-in client
   const effectiveReferralCode =
@@ -528,6 +545,24 @@ export function AppointmentsTab({
 
           <button
             type="button"
+            onClick={() => onSelectSubTab('messages')}
+            className={`px-5 py-3 rounded-xl text-xs sm:text-sm font-bold uppercase tracking-wider inline-flex items-center gap-2 transition-all cursor-pointer ${
+              activeSubTab === 'messages'
+                ? 'btn-enamel-navy text-primary-light'
+                : 'card-chrome-enamel text-text-primary hover:border-primary'
+            }`}
+          >
+            <MessageSquare className="w-4 h-4" aria-hidden="true" />
+            <span>Messages</span>
+            {clientUnreadMessages > 0 && (
+              <span className="ml-1 px-2 py-0.5 rounded-full text-[11px] font-mono bg-[#C62026] text-white font-extrabold">
+                {clientUnreadMessages}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => onSelectSubTab('saved')}
             className={`px-5 py-3 rounded-xl text-xs sm:text-sm font-bold uppercase tracking-wider inline-flex items-center gap-2 transition-all cursor-pointer ${
               activeSubTab === 'saved'
@@ -562,6 +597,51 @@ export function AppointmentsTab({
             )}
           </button>
         </div>
+
+        {/* SUB-TAB: DEDICATED PERSISTENT 1-ON-1 MESSAGES */}
+        {activeSubTab === 'messages' && (
+          <div className="space-y-5">
+            {!currentUser || !clientDirectThread ? (
+              <ClientAuthGate
+                title="Sign In to Message Georgina"
+                subtitle="Sign in with your email & password (or create a free account) to access your permanent 1-on-1 message history with Georgina."
+                onAuthSuccess={onAuthSuccess}
+              />
+            ) : (
+              <>
+                <div className="card-chrome-enamel rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary">
+                      Direct Customer &harr; Notary Thread
+                    </span>
+                    <h3 className="font-slab text-xl font-bold text-secondary mt-0.5">
+                      Messages with Georgina Aubain
+                    </h3>
+                    <p className="text-xs sm:text-sm text-text-secondary mt-0.5">
+                      Your full chronological conversation stays saved here permanently — across all quotes, inquiries, and completed signings.
+                    </p>
+                  </div>
+                  <a
+                    href={siteConfig.brand.phoneHref}
+                    className="btn-enamel-navy px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider text-primary-light inline-flex items-center gap-2 shrink-0"
+                  >
+                    <Phone className="w-4 h-4" aria-hidden="true" />
+                    <span>{siteConfig.brand.phoneDisplay}</span>
+                  </a>
+                </div>
+
+                <DirectChatPanel
+                  thread={clientDirectThread}
+                  viewerRole="client"
+                  senderName={currentUser.name || currentUser.email}
+                  onSendMessage={onSendDirectMessage}
+                  onMarkRead={onMarkDirectThreadRead}
+                  heightClassName="h-[440px] sm:h-[520px]"
+                />
+              </>
+            )}
+          </div>
+        )}
 
         {/* SUB-TAB 1: MY APPOINTMENTS & INQUIRIES */}
         {activeSubTab === 'appointments' && (
@@ -610,8 +690,6 @@ export function AppointmentsTab({
                 </h3>
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                   {visibleInquiries.map((inq) => {
-                    const isInqChatOpen = Boolean(openInquiryChatIds[inq.id]);
-                    const unreadInq = inq.unreadByClientCount || 0;
                     return (
                       <article
                         key={inq.id}
@@ -673,40 +751,6 @@ export function AppointmentsTab({
                             {inq.message}
                           </p>
                         )}
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setOpenInquiryChatIds((prev) => ({
-                              ...prev,
-                              [inq.id]: !prev[inq.id],
-                            }))
-                          }
-                          className="btn-enamel-navy px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider text-primary-light inline-flex items-center gap-2 cursor-pointer"
-                        >
-                          <MessageSquare className="w-4 h-4" />
-                          <span>
-                            {isInqChatOpen ? 'Hide Inquiry Messages' : 'Message Georgina'}
-                          </span>
-                          {unreadInq > 0 && (
-                            <span className="px-1.5 py-0.5 rounded-full bg-[#C62026] text-white text-[10px] font-mono font-bold">
-                              {unreadInq} new
-                            </span>
-                          )}
-                        </button>
-
-                        {isInqChatOpen && (
-                          <InquiryChatPanel
-                            inquiryId={inq.id}
-                            clientName={inq.name}
-                            viewerRole="client"
-                            senderName={currentUser.name || inq.name}
-                            unreadCount={unreadInq}
-                            onSendMessage={onSendInquiryMessage}
-                            onMarkRead={onMarkInquiryChatRead}
-                            compact
-                          />
-                        )}
                       </article>
                     );
                   })}
@@ -758,8 +802,6 @@ export function AppointmentsTab({
                   const stepIdx = getProgressStepIndex(status);
                   const needsQuoteApproval =
                     status === 'quote_sent' || booking.pendingQuote?.status === 'pending';
-                  const unreadClient = booking.unreadByClientCount || 0;
-                  const isChatOpen = Boolean(openChatIds[booking.id]);
                   const isBusy = busyBookingId === booking.id;
                   const canCancel = status !== 'completed' && status !== 'cancelled';
 
@@ -1282,24 +1324,19 @@ export function AppointmentsTab({
                         )}
                       </div>
 
-                      {/* 3. CHAT, PAY ONLINE & CANCEL ACTION BAR */}
+                      {/* 3. PAY ONLINE & CANCEL ACTION BAR */}
                       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                         <div className="flex flex-wrap items-center gap-2.5">
                           <button
                             type="button"
-                            onClick={() =>
-                              setOpenChatIds((prev) => ({
-                                ...prev,
-                                [booking.id]: !prev[booking.id],
-                              }))
-                            }
+                            onClick={() => onSelectSubTab('messages')}
                             className="btn-enamel-navy px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider text-primary-light inline-flex items-center gap-2 cursor-pointer min-h-[42px]"
                           >
                             <MessageSquare className="w-4 h-4" />
-                            <span>{isChatOpen ? 'Hide Live Chat' : 'Message Georgina'}</span>
-                            {unreadClient > 0 && (
+                            <span>Message Georgina</span>
+                            {clientUnreadMessages > 0 && (
                               <span className="px-1.5 py-0.5 rounded-full bg-[#C62026] text-white text-[10px] font-mono font-bold">
-                                {unreadClient} new
+                                {clientUnreadMessages} new
                               </span>
                             )}
                           </button>
@@ -1370,31 +1407,6 @@ export function AppointmentsTab({
                           </div>
                         )}
                       </div>
-
-                      {/* Real-Time 2-Way Chat Thread (Client Login Required) */}
-                      {isChatOpen && (
-                        <div className="pt-2">
-                          {currentUser ? (
-                            <BookingChatPanel
-                              booking={booking}
-                              viewerRole="client"
-                              senderName={currentUser.name || booking.clientName}
-                              onSendMessage={onSendChatMessage}
-                              onMarkRead={onMarkChatRead}
-                              compact
-                            />
-                          ) : (
-                            <ClientAuthGate
-                              compact
-                              title="Sign In to Message Georgina"
-                              subtitle="For privacy and reliable email/push alerts, please sign in with the email & password you created on your inquiry or booking form."
-                              defaultEmail={booking.clientEmail}
-                              defaultName={booking.clientName}
-                              onAuthSuccess={onAuthSuccess}
-                            />
-                          )}
-                        </div>
-                      )}
                     </article>
                   );
                 })}
@@ -1751,16 +1763,16 @@ export function AppointmentsTab({
                     <div className="flex items-start justify-between gap-4">
                       <div>
                         <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-primary-light">
-                          <Gift className="w-4 h-4" /> Share &amp; Earn Travel Credits
+                          <Gift className="w-4 h-4" /> Get $10, Give $10 Referral Program
                         </span>
                         <h3 className="font-slab text-2xl sm:text-3xl font-bold text-white mt-1">
-                          Give $10 Off, Get $10 Credit
+                          Get $10, Give $10
                         </h3>
                         <p className="text-xs sm:text-sm text-chrome-light mt-1.5 leading-relaxed">
-                          Friends get <strong className="text-primary-light">$10.00 off</strong> their
-                          first-time Mobile Travel Fee, and you earn{' '}
-                          <strong className="text-primary-light">$10.00 in Travel Credit</strong> once
-                          their notarization is completed.
+                          You get <strong className="text-primary-light">$10.00 in Travel Credit</strong>{' '}
+                          once a referred signing completes, and you give friends{' '}
+                          <strong className="text-primary-light">$10.00 off</strong> their
+                          first-time Mobile Travel Fee.
                         </p>
                       </div>
                     </div>
@@ -1803,7 +1815,7 @@ export function AppointmentsTab({
                       const shareMessage = `Need a mobile notary? Use my code ${effectiveReferralCode} when booking with NotarEez Signing Services to get $10 off your travel fee! Book here: ${siteUrl}`;
                       const smsHref = `sms:?&body=${encodeURIComponent(shareMessage)}`;
                       const mailHref = `mailto:?subject=${encodeURIComponent(
-                        'Get $10 Off Your Mobile Notary Travel Fee — NotarEez'
+                        'Get $10, Give $10 — $10 Off Your Mobile Notary Travel Fee (NotarEez)'
                       )}&body=${encodeURIComponent(shareMessage)}`;
 
                       return (

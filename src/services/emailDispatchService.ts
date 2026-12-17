@@ -174,3 +174,88 @@ export async function dispatchInquiryEmail(
     };
   }
 }
+
+export async function dispatchDirectMessageEmail(params: {
+  threadId: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone?: string;
+  chat: { senderRole: 'owner' | 'client'; senderName: string; text: string };
+}): Promise<DispatchEmailResponse> {
+  const { threadId, customerName, customerEmail, customerPhone, chat } = params;
+  const key = `direct:${threadId}:${chat.senderRole}`;
+  const lastTs = clientChatCooldownMap.get(key) || 0;
+  const now = Date.now();
+  if (now - lastTs < CLIENT_CHAT_COOLDOWN_MS) {
+    return {
+      ok: true,
+      simulated: false,
+      results: [
+        {
+          id: `eml_cd_${now}`,
+          event: 'chat_message',
+          to: chat.senderRole === 'owner' ? customerEmail : 'Owner',
+          subject: 'Direct Message — NotarEez Signing Services',
+          status: 'skipped_cooldown',
+          timestamp: new Date(now).toISOString(),
+        },
+      ],
+    };
+  }
+  clientChatCooldownMap.set(key, now);
+
+  try {
+    const res = await fetch('/api/send-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        event: 'chat_message',
+        directThread: {
+          id: threadId,
+          customerName,
+          customerEmail,
+          customerPhone,
+        },
+        chat,
+      }),
+    });
+    const data = (await res.json().catch(() => null)) as DispatchEmailResponse | null;
+    if (!data || !Array.isArray(data.results)) {
+      return {
+        ok: false,
+        simulated: false,
+        results: [
+          {
+            id: `eml_err_${Date.now()}`,
+            event: 'chat_message',
+            to: chat.senderRole === 'owner' ? customerEmail : 'Owner',
+            subject: 'Direct Message — NotarEez Signing Services',
+            status: 'failed',
+            error: `HTTP ${res.status}`,
+            timestamp: new Date().toISOString(),
+          },
+        ],
+        error: `Email endpoint returned HTTP ${res.status}`,
+      };
+    }
+    return data;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Network error sending email';
+    return {
+      ok: false,
+      simulated: false,
+      results: [
+        {
+          id: `eml_net_${Date.now()}`,
+          event: 'chat_message',
+          to: chat.senderRole === 'owner' ? customerEmail : 'Owner',
+          subject: 'Direct Message — NotarEez Signing Services',
+          status: 'failed',
+          error: msg,
+          timestamp: new Date().toISOString(),
+        },
+      ],
+      error: msg,
+    };
+  }
+}

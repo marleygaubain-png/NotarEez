@@ -57,9 +57,9 @@ SIGNER REQUIREMENTS & BOOKING FLOW:
 - Scheduling: Mon–Fri 8:00 AM–6:00 PM standard open slots book online immediately. After-hours, evening, weekend, or urgent requests can be submitted as priority inquiries (with a quick client account login) and tracked in "My Account" with email updates, website push notifications, and real-time 2-way chat with Georgina.
 - Accepted Payment Methods (Pay to Finalize Quote): Cash App, Zelle, Venmo, PayPal, and Chime Pay Anyone.
 
-REFERRAL & REWARDS PROGRAM (FL CHAPTER 117 COMPLIANT):
+GET $10, GIVE $10 REFERRAL & REWARDS PROGRAM (FL CHAPTER 117 COMPLIANT):
 - Registered clients receive a personal referral code inside "My Account -> Refer & Earn".
-- Referred new clients save $10 off their Mobile Travel Fee; referrers earn $10 Travel Credit per completed signing (or can request cash payouts starting at $20+). Credits strictly apply to the Mobile Travel Fee and never discount statutory Florida notarial act fees.
+- Get $10, Give $10: Friends get $10.00 off their first-time Mobile Travel Fee, and referrers get $10.00 in Travel Credit once the friend's notarization completes (cash or digital gift card payouts unlock at $30.00+). Credits strictly apply to the Mobile Travel Fee and never discount statutory Florida notarial act fees.
 
 DIRECTIONS & MAPS GUIDELINES:
 - When a user asks for directions (for example, to a Polk County or Central Florida Clerk of Court, courthouse, hospital, library, title office, or public meeting spot), use Google Maps grounding to provide clear, accurate guidance and highlight helpful landmarks or driving notes.

@@ -258,6 +258,31 @@ export interface BookingChatMessage {
   createdAt: string;
 }
 
+export interface DirectThread {
+  id: string;
+  customerUid?: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone?: string;
+  createdAt: string;
+  updatedAt: string;
+  lastMessageAt?: string;
+  lastMessagePreview?: string;
+  lastMessageSender?: 'owner' | 'client';
+  unreadByOwnerCount: number;
+  unreadByClientCount: number;
+  messageCount: number;
+}
+
+export interface DirectMessage {
+  id: string;
+  threadId: string;
+  senderRole: 'owner' | 'client';
+  senderName: string;
+  text: string;
+  createdAt: string;
+}
+
 export interface Booking {
   id: string;
   userId?: string;

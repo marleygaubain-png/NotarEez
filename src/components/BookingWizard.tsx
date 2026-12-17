@@ -1366,7 +1366,7 @@ export default function BookingWizard({
                   <div className="p-4 sm:p-5 rounded-xl bg-[#FAF4E6] border border-[#C8A45D]/60 space-y-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h4 className="text-xs font-display font-bold text-[#6E521F] flex items-center gap-1.5 uppercase tracking-wider">
-                        <Gift className="w-4 h-4 text-[#8E6B2A]" /> Referral Code &amp; Travel Credits
+                        <Gift className="w-4 h-4 text-[#8E6B2A]" /> Get $10, Give $10 · Referral &amp; Credits
                       </h4>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-[#755928]">
                         Applies Strictly to Mobile Travel Fee (FL Ch. 117)
@@ -1376,7 +1376,7 @@ export default function BookingWizard({
                     {/* First-Time Referral Code Input */}
                     <div className="space-y-2">
                       <label className="block text-[11px] font-bold text-[#3A424E]">
-                        Have a Friend&apos;s Referral Code? ($10 Off First-Time Travel Fee)
+                        Have a Friend&apos;s Referral Code? (Get $10 Off Your First Travel Fee)
                       </label>
                       {appliedReferral?.valid ? (
                         <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] text-xs text-[#047857]">

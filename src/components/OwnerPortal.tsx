@@ -8,6 +8,7 @@ import {
   DAYS_OF_WEEK,
   DEFAULT_WEEKLY_SCHEDULE,
   DateSlotBlocks,
+  DirectThread,
   NOTARY_SERVICES,
   PAYMENT_METHOD_LABELS,
   PAYOUT_METHOD_LABELS,
@@ -21,9 +22,9 @@ import {
   isSlotLockedStatus,
   normalizeBookingStatus,
 } from '../types';
-import { BookingChatPanel } from './BookingChatPanel';
+import { DirectChatPanel } from './DirectChatPanel';
 import { BrandLogo } from './BrandLogo';
-import { InquiryChatPanel } from './InquiryChatPanel';
+import { deriveDirectThreadId } from '../services/directMessagingService';
 import {
   AlertCircle,
   Award,
@@ -109,20 +110,14 @@ interface OwnerPortalProps {
     quote: QuoteModalSubmission,
     mode: 'quote_sent' | 'accepted'
   ) => Promise<void>;
-  onSendChatMessage: (
-    booking: Booking,
+  directThreads: DirectThread[];
+  onSendDirectMessage: (
+    thread: DirectThread,
     text: string,
     senderRole: 'owner' | 'client',
     senderName: string
   ) => Promise<void>;
-  onMarkChatRead: (bookingId: string, viewerRole: 'owner' | 'client') => void;
-  onSendInquiryMessage: (
-    inquiryId: string,
-    text: string,
-    senderRole: 'owner' | 'client',
-    senderName: string
-  ) => Promise<void>;
-  onMarkInquiryChatRead: (inquiryId: string, viewerRole: 'owner' | 'client') => void;
+  onMarkDirectThreadRead: (thread: DirectThread, viewerRole: 'owner' | 'client') => void;
   onResendReceiptEmail: (booking: Booking) => Promise<void>;
   onDeleteBooking: (bookingId: string) => void;
   onDeleteInquiry: (inquiryId: string) => void;
@@ -211,10 +206,9 @@ export default function OwnerPortal({
   onTransitionStatus,
   onSendUpdatedQuote,
   onConvertInquiryToBooking,
-  onSendChatMessage,
-  onMarkChatRead,
-  onSendInquiryMessage,
-  onMarkInquiryChatRead,
+  directThreads,
+  onSendDirectMessage,
+  onMarkDirectThreadRead,
   onResendReceiptEmail,
   onDeleteBooking,
   onDeleteInquiry,
@@ -241,11 +235,9 @@ export default function OwnerPortal({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [confirmDeleteInquiryId, setConfirmDeleteInquiryId] = useState<string | null>(null);
 
-  // Slide-over chat drawer (from Queue / Pending / Completed)
-  const [chatDrawerBookingId, setChatDrawerBookingId] = useState<string | null>(null);
-  const [openInquiryChatIds, setOpenInquiryChatIds] = useState<Record<string, boolean>>({});
-  // Selected thread in Messages tab
+  // Selected persistent 1-on-1 conversation in Messages Inbox tab
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
+  const [threadSearch, setThreadSearch] = useState('');
 
   // Quote Editor / Inquiry Converter modal state
   const [quoteModalTarget, setQuoteModalTarget] = useState<
@@ -329,32 +321,101 @@ export default function OwnerPortal({
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }, [bookings, auditFilter]);
 
-  const totalUnreadMessages = useMemo(() => {
-    return bookings.reduce((sum, b) => sum + (b.unreadByOwnerCount || 0), 0);
-  }, [bookings]);
-
-  const chatThreads = useMemo(() => {
-    return [...bookings].sort((a, b) => {
-      const unreadDiff = (b.unreadByOwnerCount || 0) - (a.unreadByOwnerCount || 0);
-      if (unreadDiff !== 0) return unreadDiff;
-      const aTs = new Date(a.lastMessageAt || a.createdAt || 0).getTime();
-      const bTs = new Date(b.lastMessageAt || b.createdAt || 0).getTime();
+  // Unified, persistent 1-on-1 Direct Messaging threads (persisted directThreads + customer directory from bookings/inquiries)
+  const allOwnerThreads = useMemo(() => {
+    const map = new Map<string, DirectThread>();
+    for (const dt of directThreads) {
+      map.set(dt.id, dt);
+    }
+    for (const b of bookings) {
+      const tid = deriveDirectThreadId({ email: b.clientEmail, uid: b.userId });
+      if (!map.has(tid)) {
+        map.set(tid, {
+          id: tid,
+          customerUid: b.userId,
+          customerName: b.clientName,
+          customerEmail: b.clientEmail,
+          customerPhone: b.clientPhone,
+          createdAt: b.createdAt,
+          updatedAt: b.createdAt,
+          unreadByOwnerCount: 0,
+          unreadByClientCount: 0,
+          messageCount: 0,
+        });
+      }
+    }
+    for (const inq of inquiries) {
+      const tid = deriveDirectThreadId({ email: inq.email, uid: inq.userId });
+      if (!map.has(tid)) {
+        map.set(tid, {
+          id: tid,
+          customerUid: inq.userId,
+          customerName: inq.name,
+          customerEmail: inq.email,
+          customerPhone: inq.phone,
+          createdAt: inq.createdAt,
+          updatedAt: inq.createdAt,
+          unreadByOwnerCount: 0,
+          unreadByClientCount: 0,
+          messageCount: 0,
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      const aTs = new Date(a.lastMessageAt || a.updatedAt || a.createdAt || 0).getTime();
+      const bTs = new Date(b.lastMessageAt || b.updatedAt || b.createdAt || 0).getTime();
       return bTs - aTs;
     });
-  }, [bookings]);
+  }, [directThreads, bookings, inquiries]);
 
-  const activeThreadBooking = useMemo(() => {
+  const totalUnreadMessages = useMemo(() => {
+    return allOwnerThreads.reduce((sum, t) => sum + (t.unreadByOwnerCount || 0), 0);
+  }, [allOwnerThreads]);
+
+  const filteredOwnerThreads = useMemo(() => {
+    const q = threadSearch.trim().toLowerCase();
+    if (!q) return allOwnerThreads;
+    return allOwnerThreads.filter(
+      (t) =>
+        t.customerName.toLowerCase().includes(q) ||
+        t.customerEmail.toLowerCase().includes(q) ||
+        (t.customerPhone && t.customerPhone.toLowerCase().includes(q))
+    );
+  }, [allOwnerThreads, threadSearch]);
+
+  const activeDirectThread = useMemo(() => {
     if (selectedThreadId) {
-      const found = bookings.find((b) => b.id === selectedThreadId);
+      const found = allOwnerThreads.find((t) => t.id === selectedThreadId);
       if (found) return found;
     }
-    return chatThreads[0] || null;
-  }, [bookings, chatThreads, selectedThreadId]);
+    return filteredOwnerThreads[0] || allOwnerThreads[0] || null;
+  }, [allOwnerThreads, filteredOwnerThreads, selectedThreadId]);
 
-  const drawerBooking = useMemo(() => {
-    if (!chatDrawerBookingId) return null;
-    return bookings.find((b) => b.id === chatDrawerBookingId) || null;
-  }, [bookings, chatDrawerBookingId]);
+  const customerActivityStats = useMemo(() => {
+    const counts = new Map<string, { bookingsCount: number; inquiriesCount: number; latestBooking?: Booking }>();
+    for (const b of bookings) {
+      const tid = deriveDirectThreadId({ email: b.clientEmail, uid: b.userId });
+      const prev = counts.get(tid) || { bookingsCount: 0, inquiriesCount: 0 };
+      const latest =
+        !prev.latestBooking || new Date(b.createdAt).getTime() > new Date(prev.latestBooking.createdAt).getTime()
+          ? b
+          : prev.latestBooking;
+      counts.set(tid, { ...prev, bookingsCount: prev.bookingsCount + 1, latestBooking: latest });
+    }
+    for (const inq of inquiries) {
+      const tid = deriveDirectThreadId({ email: inq.email, uid: inq.userId });
+      const prev = counts.get(tid) || { bookingsCount: 0, inquiriesCount: 0 };
+      counts.set(tid, { ...prev, inquiriesCount: prev.inquiriesCount + 1 });
+    }
+    return counts;
+  }, [bookings, inquiries]);
+
+  const openCustomerDirectMessages = (params: { email: string; uid?: string }) => {
+    const tid = deriveDirectThreadId({ email: params.email, uid: params.uid });
+    setSelectedThreadId(tid);
+    setActiveTab('messages');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const completedRevenue = useMemo(() => {
     return bookings
@@ -1053,16 +1114,16 @@ export default function OwnerPortal({
                           </a>
                           <button
                             type="button"
-                            onClick={() => setChatDrawerBookingId(booking.id)}
+                            onClick={() =>
+                              openCustomerDirectMessages({
+                                email: booking.clientEmail,
+                                uid: booking.userId,
+                              })
+                            }
                             className="btn-enamel-navy py-2.5 px-3 rounded-xl text-[11px] font-bold uppercase tracking-wider text-primary-light inline-flex items-center justify-center gap-1.5 min-h-[42px] cursor-pointer relative"
                           >
                             <MessageSquare className="w-3.5 h-3.5" />
-                            <span>Chat</span>
-                            {unread > 0 && (
-                              <span className="px-1.5 py-0.2 rounded-full bg-[#C62026] text-white text-[10px] font-mono font-bold">
-                                {unread}
-                              </span>
-                            )}
+                            <span>Message</span>
                           </button>
                           <button
                             type="button"
@@ -1441,16 +1502,16 @@ export default function OwnerPortal({
                           <div className="flex items-center justify-between gap-2 pt-1">
                             <button
                               type="button"
-                              onClick={() => setChatDrawerBookingId(booking.id)}
+                              onClick={() =>
+                                openCustomerDirectMessages({
+                                  email: booking.clientEmail,
+                                  uid: booking.userId,
+                                })
+                              }
                               className="text-xs font-bold text-primary hover:underline inline-flex items-center gap-1.5 cursor-pointer"
                             >
                               <MessageSquare className="w-3.5 h-3.5" />
-                              <span>Open 2-Way Chat</span>
-                              {unread > 0 && (
-                                <span className="px-1.5 py-0.5 rounded-full bg-[#C62026] text-white text-[10px] font-mono">
-                                  {unread}
-                                </span>
-                              )}
+                              <span>Message Client</span>
                             </button>
 
                             {confirmCancelId === booking.id ? (
@@ -1614,20 +1675,15 @@ export default function OwnerPortal({
                           <button
                             type="button"
                             onClick={() =>
-                              setOpenInquiryChatIds((prev) => ({
-                                ...prev,
-                                [inq.id]: !prev[inq.id],
-                              }))
+                              openCustomerDirectMessages({
+                                email: inq.email,
+                                uid: inq.userId,
+                              })
                             }
                             className="btn-enamel-navy px-3.5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider text-primary-light inline-flex items-center gap-1.5 cursor-pointer min-h-[42px]"
                           >
                             <MessageSquare className="w-3.5 h-3.5" />
-                            <span>{openInquiryChatIds[inq.id] ? 'Hide Thread' : 'Reply'}</span>
-                            {(inq.unreadByOwnerCount || 0) > 0 && (
-                              <span className="px-1.5 py-0.5 rounded-full bg-[#C62026] text-white text-[10px] font-mono">
-                                {inq.unreadByOwnerCount}
-                              </span>
-                            )}
+                            <span>Message Client</span>
                           </button>
                         </div>
 
@@ -1662,19 +1718,6 @@ export default function OwnerPortal({
                           </button>
                         )}
                       </div>
-
-                      {openInquiryChatIds[inq.id] && (
-                        <InquiryChatPanel
-                          inquiryId={inq.id}
-                          clientName={inq.name}
-                          viewerRole="owner"
-                          senderName="Georgina Aubain"
-                          unreadCount={inq.unreadByOwnerCount || 0}
-                          onSendMessage={onSendInquiryMessage}
-                          onMarkRead={onMarkInquiryChatRead}
-                          compact
-                        />
-                      )}
                     </article>
                     );
                   })}
@@ -1685,41 +1728,59 @@ export default function OwnerPortal({
         )}
 
         {/* ================================================================
-            TAB 3: MESSAGES (2-WAY CHAT INBOX)
+            TAB 3: MESSAGES (PERSISTENT 1-ON-1 CUSTOMER INBOX)
            ================================================================ */}
         {activeTab === 'messages' && (
           <div className="space-y-4">
-            <div>
-              <h2 className="font-slab text-2xl font-bold text-secondary">
-                2-Way Client Messages Inbox
-              </h2>
-              <p className="text-xs sm:text-sm text-text-secondary">
-                Real-time Firestore messaging synced with every client's My Account portal,
-                with automatic Resend email alerts (30-second anti-spam cooldown).
-              </p>
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+              <div>
+                <h2 className="font-slab text-2xl font-bold text-secondary">
+                  Client Messages Inbox
+                </h2>
+                <p className="text-xs sm:text-sm text-text-secondary">
+                  Persistent 1-on-1 conversations with every customer — full message history
+                  stays saved permanently regardless of booking or quote status.
+                </p>
+              </div>
+              <div className="relative w-full sm:w-72">
+                <Search
+                  className="w-4 h-4 text-primary absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={threadSearch}
+                  onChange={(e) => setThreadSearch(e.target.value)}
+                  placeholder="Search client name or email..."
+                  className="input-vellum w-full pl-9 pr-3 py-2 text-xs sm:text-sm min-h-[42px]"
+                />
+              </div>
             </div>
 
-            {chatThreads.length === 0 ? (
+            {filteredOwnerThreads.length === 0 ? (
               <div className="card-chrome-enamel rounded-2xl p-10 text-center">
                 <MessageSquare className="w-10 h-10 text-primary/50 mx-auto mb-2" />
                 <p className="text-sm text-text-secondary">
-                  No booking threads yet. Client chat threads appear automatically as soon as a
-                  booking is created.
+                  {threadSearch.trim()
+                    ? `No customer conversations matching "${threadSearch}".`
+                    : 'No customer conversations yet. Conversations appear here automatically when a customer messages, books, or sends an inquiry.'}
                 </p>
               </div>
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                {/* Thread list */}
-                <div className="lg:col-span-4 space-y-2 max-h-[600px] overflow-y-auto pr-1">
-                  {chatThreads.map((b) => {
-                    const isSelected = activeThreadBooking?.id === b.id;
-                    const unread = b.unreadByOwnerCount || 0;
-                    const status = normalizeBookingStatus(b.status);
+                {/* Persistent Customer Conversation List */}
+                <div className="lg:col-span-4 space-y-2 max-h-[620px] overflow-y-auto pr-1">
+                  {filteredOwnerThreads.map((t) => {
+                    const isSelected = activeDirectThread?.id === t.id;
+                    const unread = t.unreadByOwnerCount || 0;
+                    const stats = customerActivityStats.get(t.id);
+                    const tsLabel = formatShortTimestamp(t.lastMessageAt || t.updatedAt || t.createdAt);
+
                     return (
                       <button
-                        key={b.id}
+                        key={t.id}
                         type="button"
-                        onClick={() => setSelectedThreadId(b.id)}
+                        onClick={() => setSelectedThreadId(t.id)}
                         className={`w-full text-left p-4 rounded-xl border transition-all cursor-pointer ${
                           isSelected
                             ? 'card-navy-enamel text-on-secondary border-primary shadow-md'
@@ -1734,7 +1795,7 @@ export default function OwnerPortal({
                                   isSelected ? 'text-primary-light' : 'text-secondary'
                                 }`}
                               >
-                                {b.clientName}
+                                {t.customerName}
                               </span>
                               {unread > 0 && (
                                 <span className="px-1.5 py-0.5 rounded-full bg-[#C62026] text-white text-[10px] font-mono font-bold shrink-0">
@@ -1743,75 +1804,116 @@ export default function OwnerPortal({
                               )}
                             </div>
                             <p
-                              className={`text-[11px] font-mono ${
+                              className={`text-[11px] truncate ${
                                 isSelected ? 'text-chrome-light' : 'text-text-secondary'
                               }`}
                             >
-                              #{b.id} &bull; {b.date} {b.timeSlot}
+                              {t.customerEmail}
                             </p>
                           </div>
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase border shrink-0 ${getStatusPillClasses(
-                              status
-                            )}`}
+                            className={`text-[10px] shrink-0 ${
+                              isSelected ? 'text-chrome-light/80' : 'text-text-secondary'
+                            }`}
                           >
-                            {STATUS_META[status].shortLabel}
+                            {tsLabel}
                           </span>
                         </div>
+
                         <p
                           className={`text-xs mt-2 truncate ${
-                            isSelected ? 'text-chrome-light/90' : 'text-text-secondary'
+                            isSelected ? 'text-chrome-light/95' : 'text-text-secondary'
                           }`}
                         >
-                          {b.lastMessagePreview
-                            ? `${b.lastMessageSender === 'owner' ? 'You: ' : ''}${b.lastMessagePreview}`
-                            : 'No messages yet — tap to start conversation'}
+                          {t.lastMessagePreview
+                            ? `${t.lastMessageSender === 'owner' ? 'You: ' : ''}${t.lastMessagePreview}`
+                            : 'No messages yet — tap to start 1-on-1 chat'}
                         </p>
+
+                        {stats && (stats.bookingsCount > 0 || stats.inquiriesCount > 0) && (
+                          <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                            {stats.bookingsCount > 0 && (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase border ${
+                                  isSelected
+                                    ? 'bg-[#1A2131] text-primary-light border-primary/40'
+                                    : 'bg-surface-muted text-secondary border-border'
+                                }`}
+                              >
+                                {stats.bookingsCount} booking{stats.bookingsCount > 1 ? 's' : ''}
+                              </span>
+                            )}
+                            {stats.inquiriesCount > 0 && (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase border ${
+                                  isSelected
+                                    ? 'bg-[#1A2131] text-primary-light border-primary/40'
+                                    : 'bg-surface-muted text-secondary border-border'
+                                }`}
+                              >
+                                {stats.inquiriesCount} open inquir{stats.inquiriesCount > 1 ? 'ies' : 'y'}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </button>
                     );
                   })}
                 </div>
 
-                {/* Active chat panel */}
+                {/* Active Persistent 1-on-1 Thread */}
                 <div className="lg:col-span-8">
-                  {activeThreadBooking && (
+                  {activeDirectThread && (
                     <div className="space-y-3">
-                      <div className="card-chrome-enamel rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-                        <div>
-                          <h3 className="font-slab font-bold text-base text-secondary">
-                            {activeThreadBooking.clientName}{' '}
-                            <span className="font-mono text-xs text-primary">
-                              #{activeThreadBooking.id}
-                            </span>
-                          </h3>
-                          <p className="text-xs text-text-secondary">
-                            {activeThreadBooking.date} at {activeThreadBooking.timeSlot} &bull;{' '}
-                            {activeThreadBooking.customAddress}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <a
-                            href={`tel:${activeThreadBooking.clientPhone.replace(/\D/g, '')}`}
-                            className="btn-enamel-navy px-3 py-2 rounded-lg text-xs font-bold text-primary-light inline-flex items-center gap-1.5"
-                          >
-                            <Phone className="w-3.5 h-3.5" /> Call
-                          </a>
-                          <button
-                            type="button"
-                            onClick={() => openEditQuoteForBooking(activeThreadBooking)}
-                            className="btn-enamel-navy px-3 py-2 rounded-lg text-xs font-bold text-chrome-light hover:text-primary-light inline-flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" /> Quote
-                          </button>
-                        </div>
-                      </div>
+                      {(() => {
+                        const stats = customerActivityStats.get(activeDirectThread.id);
+                        const latestBooking = stats?.latestBooking;
+                        return (
+                          <div className="card-chrome-enamel rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                              <h3 className="font-slab font-bold text-base text-secondary">
+                                {activeDirectThread.customerName}
+                              </h3>
+                              <p className="text-xs text-text-secondary">
+                                {activeDirectThread.customerEmail}
+                                {activeDirectThread.customerPhone
+                                  ? ` · ${activeDirectThread.customerPhone}`
+                                  : ''}
+                                {latestBooking
+                                  ? ` · Latest: #${latestBooking.id} (${latestBooking.date} ${latestBooking.timeSlot})`
+                                  : ''}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              {activeDirectThread.customerPhone && (
+                                <a
+                                  href={`tel:${activeDirectThread.customerPhone.replace(/\D/g, '')}`}
+                                  className="btn-enamel-navy px-3 py-2 rounded-lg text-xs font-bold text-primary-light inline-flex items-center gap-1.5"
+                                >
+                                  <Phone className="w-3.5 h-3.5" /> Call
+                                </a>
+                              )}
+                              {latestBooking && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditQuoteForBooking(latestBooking)}
+                                  className="btn-enamel-navy px-3 py-2 rounded-lg text-xs font-bold text-chrome-light hover:text-primary-light inline-flex items-center gap-1.5 cursor-pointer"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" /> Latest Quote
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
 
-                      <BookingChatPanel
-                        booking={activeThreadBooking}
+                      <DirectChatPanel
+                        thread={activeDirectThread}
                         viewerRole="owner"
                         senderName="Georgina (NotarEez)"
-                        onSendMessage={onSendChatMessage}
-                        onMarkRead={onMarkChatRead}
+                        onSendMessage={onSendDirectMessage}
+                        onMarkRead={onMarkDirectThreadRead}
+                        heightClassName="h-[460px] sm:h-[520px]"
                       />
                     </div>
                   )}
@@ -1918,7 +2020,12 @@ export default function OwnerPortal({
                       <button
                         key={slot}
                         type="button"
-                        onClick={() => setChatDrawerBookingId(lockedBooking.id)}
+                        onClick={() =>
+                          openCustomerDirectMessages({
+                            email: lockedBooking.clientEmail,
+                            uid: lockedBooking.userId,
+                          })
+                        }
                         className="p-3 rounded-xl bg-success-surface border border-success-border text-left flex flex-col justify-between min-h-[82px] cursor-pointer hover:shadow-md transition-all"
                       >
                         <div className="flex items-center justify-between gap-1">
@@ -2264,10 +2371,15 @@ export default function OwnerPortal({
                           )}
                           <button
                             type="button"
-                            onClick={() => setChatDrawerBookingId(booking.id)}
+                            onClick={() =>
+                              openCustomerDirectMessages({
+                                email: booking.clientEmail,
+                                uid: booking.userId,
+                              })
+                            }
                             className="btn-enamel-navy px-3 py-1.5 rounded-lg text-[11px] font-bold text-chrome-light inline-flex items-center gap-1.5 cursor-pointer"
                           >
-                            <MessageSquare className="w-3.5 h-3.5" /> Thread
+                            <MessageSquare className="w-3.5 h-3.5" /> Messages
                           </button>
 
                           {confirmDeleteId === booking.id ? (
@@ -2413,7 +2525,7 @@ export default function OwnerPortal({
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <h2 className="font-slab text-2xl font-bold text-secondary">
-                  Referral Program &amp; Travel Credit Payouts
+                  Get $10, Give $10 — Referral Program &amp; Payouts
                 </h2>
                 <p className="text-xs sm:text-sm text-text-secondary mt-1 max-w-2xl">
                   Manage $30+ payout requests (Zelle, CashApp, or Digital Gift Cards) and review or
@@ -2904,47 +3016,6 @@ export default function OwnerPortal({
                 <span>Override: Force Confirm &amp; Lock</span>
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* ================================================================
-          SLIDE-OVER LIVE CHAT DRAWER
-         ================================================================ */}
-      {drawerBooking && (
-        <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex justify-end"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Live Booking Chat Drawer"
-        >
-          <div className="w-full max-w-lg bg-[#0B0E14] border-l border-primary/40 h-full flex flex-col p-4 sm:p-5 shadow-2xl overflow-y-auto">
-            <div className="flex items-center justify-between gap-3 pb-3 mb-3 border-b border-primary/30">
-              <div>
-                <h3 className="font-slab text-lg font-bold text-primary-light">
-                  {drawerBooking.clientName}
-                </h3>
-                <p className="text-xs text-chrome-light">
-                  #{drawerBooking.id} &bull; {drawerBooking.date} at {drawerBooking.timeSlot}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setChatDrawerBookingId(null)}
-                className="p-2 rounded-lg bg-[#161D2B] text-chrome-light hover:text-primary-light cursor-pointer"
-                aria-label="Close chat drawer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <BookingChatPanel
-              booking={drawerBooking}
-              viewerRole="owner"
-              senderName="Georgina (NotarEez)"
-              onSendMessage={onSendChatMessage}
-              onMarkRead={onMarkChatRead}
-            />
           </div>
         </div>
       )}
