@@ -127,7 +127,7 @@ export const InquiryChatPanel: React.FC<InquiryChatPanelProps> = ({
             Inquiry Thread &bull; #{inquiryId}
           </span>
         </div>
-        <span className="text-[11px] text-text-secondary">
+        <span className="text-[11px] text-[#C6CCD6] font-medium">
           {viewerRole === 'owner' ? clientName : 'Georgina (NotarEez)'}
         </span>
       </div>
@@ -139,14 +139,14 @@ export const InquiryChatPanel: React.FC<InquiryChatPanelProps> = ({
         }`}
       >
         {loading ? (
-          <div className="flex items-center justify-center py-6 text-xs text-text-secondary gap-2">
-            <Loader2 className="w-4 h-4 animate-spin text-primary" />
+          <div className="flex items-center justify-center py-6 text-xs text-[#C6CCD6] gap-2">
+            <Loader2 className="w-4 h-4 animate-spin text-primary-light" />
             Syncing inquiry messages...
           </div>
         ) : messages.length === 0 ? (
           <div className="text-center py-6 px-4">
-            <MessageSquare className="w-6 h-6 text-primary/40 mx-auto mb-1.5" />
-            <p className="text-xs text-text-secondary">
+            <MessageSquare className="w-6 h-6 text-primary-light/50 mx-auto mb-1.5" />
+            <p className="text-xs text-[#C6CCD6]">
               {viewerRole === 'owner'
                 ? 'Reply directly to this client inquiry (updates email & push notifications).'
                 : 'No replies yet. Send any follow-up questions to Georgina here.'}
@@ -161,10 +161,10 @@ export const InquiryChatPanel: React.FC<InquiryChatPanelProps> = ({
                 className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
               >
                 <div className="flex items-center gap-1.5 mb-1 px-1">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-text-secondary">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#C6CCD6]">
                     {isMine ? 'You' : msg.senderName}
                   </span>
-                  <span className="text-[10px] text-text-secondary/70">
+                  <span className="text-[10px] text-[#9BA4B2]">
                     {formatMessageTime(msg.createdAt)}
                   </span>
                 </div>
@@ -172,7 +172,7 @@ export const InquiryChatPanel: React.FC<InquiryChatPanelProps> = ({
                   className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap break-words ${
                     isMine
                       ? 'bg-primary text-on-primary font-medium rounded-br-sm shadow-md'
-                      : 'bg-[#1A2131] text-text-primary border border-border-strong/40 rounded-bl-sm'
+                      : 'bg-[#1A2131] text-[#F7F4EC] border border-[#C8A45D]/40 rounded-bl-sm'
                   }`}
                 >
                   {msg.text}
@@ -216,7 +216,7 @@ export const InquiryChatPanel: React.FC<InquiryChatPanelProps> = ({
             viewerRole === 'owner' ? `Reply to ${clientName}...` : 'Reply to Georgina...'
           }
           maxLength={600}
-          className="flex-1 bg-[#0B0E14] text-text-primary placeholder:text-text-secondary/60 text-xs sm:text-sm px-3.5 py-2.5 rounded-lg border border-border-strong/50 focus:outline-none focus:border-primary"
+          className="input-midnight flex-1 bg-[#101622] text-white caret-[#F3D98B] placeholder:text-[#A3ADBF] text-xs sm:text-sm px-3.5 py-2.5 min-h-[42px] border border-[#D4B46A]/60 focus:border-[#F5E2AC]"
         />
         <button
           type="submit"
