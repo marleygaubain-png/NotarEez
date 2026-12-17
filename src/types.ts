@@ -21,6 +21,71 @@ export interface TravelBracket {
   fee: number;
 }
 
+export type CanonicalBookingStatus =
+  | 'pending_review'
+  | 'quote_sent'
+  | 'accepted'
+  | 'en_route'
+  | 'arrived'
+  | 'completed'
+  | 'cancelled';
+
+/** Supports both the new 7-stage dispatch lifecycle and legacy Firestore records */
+export type BookingStatus = CanonicalBookingStatus | 'pending' | 'confirmed';
+
+export interface StatusHistoryEntry {
+  status: CanonicalBookingStatus;
+  label: string;
+  timestamp: string;
+  actor: 'owner' | 'client' | 'system';
+  note?: string;
+}
+
+export interface PendingQuoteUpdate {
+  serviceId: string;
+  quantity: number;
+  notaryFee: number;
+  travelFee: number;
+  total: number;
+  date: string;
+  timeSlot: string;
+  note?: string;
+  sentAt: string;
+  status: 'pending' | 'approved' | 'declined';
+  respondedAt?: string;
+}
+
+export type EmailEventType =
+  | 'booking_created'
+  | 'inquiry_created'
+  | 'quote_updated'
+  | 'accepted'
+  | 'en_route'
+  | 'arrived'
+  | 'completed'
+  | 'chat_message'
+  | 'cancelled';
+
+export interface EmailDeliveryLogEntry {
+  id: string;
+  event: EmailEventType;
+  to: string;
+  subject: string;
+  status: 'sent' | 'simulated_dev' | 'failed' | 'skipped_cooldown';
+  resendMessageId?: string;
+  error?: string;
+  timestamp: string;
+}
+
+export interface BookingChatMessage {
+  id: string;
+  bookingId: string;
+  senderRole: 'owner' | 'client';
+  senderName: string;
+  text: string;
+  createdAt: string;
+}
+
 export interface Booking {
   id: string;
   clientName: string;
@@ -38,8 +103,20 @@ export interface Booking {
   estimatedNotaryFee: number;
   estimatedTravelFee: number;
   estimatedTotal: number;
-  status: 'pending' | 'confirmed' | 'completed' | 'cancelled';
+  status: BookingStatus;
   createdAt: string;
+  // Upgraded Dispatch CRM, Quote Approval, Slot Locking & Audit fields
+  slotLocked?: boolean;
+  etaNote?: string;
+  statusHistory?: StatusHistoryEntry[];
+  pendingQuote?: PendingQuoteUpdate | null;
+  emailLog?: EmailDeliveryLogEntry[];
+  // Lightweight chat metadata synced on the booking doc (actual messages live in bookings/{id}/messages)
+  lastMessageAt?: string;
+  lastMessagePreview?: string;
+  lastMessageSender?: 'owner' | 'client';
+  unreadByOwnerCount?: number;
+  unreadByClientCount?: number;
 }
 
 export interface ContactInquiry {
@@ -49,6 +126,71 @@ export interface ContactInquiry {
   phone: string;
   message: string;
   createdAt: string;
+}
+
+export const STATUS_META: Record<
+  CanonicalBookingStatus,
+  {
+    label: string;
+    shortLabel: string;
+    description: string;
+    locksSlot: boolean;
+  }
+> = {
+  pending_review: {
+    label: 'Pending Review',
+    shortLabel: 'Pending',
+    description: 'Request received and awaiting notary confirmation.',
+    locksSlot: false,
+  },
+  quote_sent: {
+    label: 'Travel Quote Sent — Awaiting Client Approval',
+    shortLabel: 'Quote Sent',
+    description: 'Updated travel and notarial quote sent to client for approval.',
+    locksSlot: false,
+  },
+  accepted: {
+    label: 'Accepted & Slot Locked',
+    shortLabel: 'Accepted',
+    description: 'Appointment confirmed and hourly time slot locked.',
+    locksSlot: true,
+  },
+  en_route: {
+    label: 'Georgina is En Route',
+    shortLabel: 'En Route',
+    description: 'Your mobile notary is on the way to your location.',
+    locksSlot: true,
+  },
+  arrived: {
+    label: 'Arrived on Location',
+    shortLabel: 'Arrived',
+    description: 'Georgina has arrived at your signing location.',
+    locksSlot: true,
+  },
+  completed: {
+    label: 'Signing Completed — Official Receipt Sent',
+    shortLabel: 'Completed',
+    description: 'Notarization completed and Florida itemized receipt delivered.',
+    locksSlot: false,
+  },
+  cancelled: {
+    label: 'Cancelled',
+    shortLabel: 'Cancelled',
+    description: 'Appointment cancelled and hourly time slot released.',
+    locksSlot: false,
+  },
+};
+
+export function normalizeBookingStatus(status: BookingStatus | undefined): CanonicalBookingStatus {
+  if (!status) return 'pending_review';
+  if (status === 'pending') return 'pending_review';
+  if (status === 'confirmed') return 'accepted';
+  return status;
+}
+
+export function isSlotLockedStatus(status: BookingStatus | undefined): boolean {
+  const normalized = normalizeBookingStatus(status);
+  return STATUS_META[normalized].locksSlot;
 }
 
 // Pricing Constants based on Florida Maximum Fees (Chapter 117, Florida Statutes)
@@ -143,10 +285,13 @@ export interface WeeklySchedule {
   };
 }
 
+/** Per-date manual slot blocks (e.g. "2026-12-20|10:00 AM": true) */
+export type DateSlotBlocks = Record<string, boolean>;
+
 export const ALL_TIME_SLOTS = [
-  "12:00 AM", "1:00 AM", "2:00 AM", "3:00 AM", "4:00 AM", "5:00 AM", 
-  "6:00 AM", "7:00 AM", "8:00 AM", "9:00 AM", "10:00 AM", "11:00 AM", 
-  "12:00 PM", "1:00 PM", "2:00 PM", "3:00 PM", "4:00 PM", "5:00 PM", 
+  "12:00 AM", "1:00 AM", "2:00 AM", "3:00 AM", "4:00 AM", "5:00 AM",
+  "6:00 AM", "7:00 AM", "8:00 AM", "9:00 AM", "10:00 AM", "11:00 AM",
+  "12:00 PM", "1:00 PM", "2:00 PM", "3:00 PM", "4:00 PM", "5:00 PM",
   "6:00 PM", "7:00 PM", "8:00 PM", "9:00 PM", "10:00 PM", "11:00 PM"
 ];
 
@@ -160,7 +305,7 @@ export const isTypicalWorkingHour = (day: string, slot: string): boolean => {
   if (isWeekend) return false;
 
   const typicalSlots = [
-    "8:00 AM", "9:00 AM", "10:00 AM", "11:00 AM", "12:00 PM", 
+    "8:00 AM", "9:00 AM", "10:00 AM", "11:00 AM", "12:00 PM",
     "1:00 PM", "2:00 PM", "3:00 PM", "4:00 PM", "5:00 PM", "6:00 PM"
   ];
   return typicalSlots.includes(slot);
@@ -174,4 +319,3 @@ export const DEFAULT_WEEKLY_SCHEDULE: WeeklySchedule = DAYS_OF_WEEK.reduce((acc,
   });
   return acc;
 }, {} as WeeklySchedule);
-

@@ -1,27 +1,35 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertCircle,
   ArrowRight,
   BookmarkCheck,
   Building,
   Calendar,
   CalendarCheck,
+  Car,
   CheckCircle2,
   Clock,
   FileText,
   Home,
   Info,
   Landmark,
+  Lock,
   MapPin,
+  MessageSquare,
   Phone,
   Plus,
   Search,
   Sparkles,
   Trash2,
+  XCircle,
 } from 'lucide-react';
 import {
+  CanonicalBookingStatus,
   NOTARY_SERVICES,
+  STATUS_META,
   TRAVEL_BRACKETS,
   TRAVEL_OPTIONS,
+  normalizeBookingStatus,
   type Booking,
 } from '../types';
 import {
@@ -30,6 +38,7 @@ import {
   type SavedSigningProfile,
 } from '../config/siteConfig';
 import type { AccountSubTabIntent } from './Header';
+import { BookingChatPanel } from './BookingChatPanel';
 
 interface AppointmentsTabProps {
   activeSubTab: AccountSubTabIntent;
@@ -42,29 +51,86 @@ interface AppointmentsTabProps {
   onBookWithProfile: (prefill: BookingPrefill) => void;
   onBookNow: () => void;
   highlightBookingId?: string | null;
+  onApproveQuote: (booking: Booking) => Promise<void>;
+  onDeclineQuote: (booking: Booking) => Promise<void>;
+  onCancelBooking: (booking: Booking) => Promise<void>;
+  onSendChatMessage: (
+    booking: Booking,
+    text: string,
+    senderRole: 'owner' | 'client',
+    senderName: string
+  ) => Promise<void>;
+  onMarkChatRead: (bookingId: string, viewerRole: 'owner' | 'client') => void;
 }
 
-const STATUS_BADGE: Record<
-  Booking['status'],
-  { label: string; classes: string }
-> = {
-  pending: {
-    label: 'Pending Review',
-    classes: 'bg-warning-surface text-warning border-warning-border',
-  },
-  confirmed: {
-    label: 'Confirmed',
-    classes: 'bg-success-surface text-success border-success-border',
-  },
-  completed: {
-    label: 'Completed',
-    classes: 'bg-info-surface text-info border-info-border',
-  },
-  cancelled: {
-    label: 'Cancelled',
-    classes: 'bg-error-surface text-error border-error-border',
-  },
-};
+const PROGRESS_STEPS: Array<{ key: CanonicalBookingStatus; label: string }> = [
+  { key: 'pending_review', label: 'Pending' },
+  { key: 'accepted', label: 'Accepted' },
+  { key: 'en_route', label: 'En Route' },
+  { key: 'arrived', label: 'Arrived' },
+  { key: 'completed', label: 'Completed' },
+];
+
+function getProgressStepIndex(status: CanonicalBookingStatus): number {
+  switch (status) {
+    case 'pending_review':
+    case 'quote_sent':
+      return 0;
+    case 'accepted':
+      return 1;
+    case 'en_route':
+      return 2;
+    case 'arrived':
+      return 3;
+    case 'completed':
+      return 4;
+    case 'cancelled':
+      return -1;
+  }
+}
+
+function getClientStatusBadge(status: CanonicalBookingStatus): {
+  label: string;
+  classes: string;
+} {
+  switch (status) {
+    case 'pending_review':
+      return {
+        label: 'Pending Review',
+        classes: 'bg-warning-surface text-warning border-warning-border',
+      };
+    case 'quote_sent':
+      return {
+        label: 'Quote Ready — Action Needed',
+        classes: 'bg-[#1E1A11] text-[#F2DC9B] border-[#C9A243]',
+      };
+    case 'accepted':
+      return {
+        label: 'Accepted & Slot Locked',
+        classes: 'bg-success-surface text-success border-success-border',
+      };
+    case 'en_route':
+      return {
+        label: 'Georgina is En Route',
+        classes: 'bg-info-surface text-info border-info-border',
+      };
+    case 'arrived':
+      return {
+        label: 'Arrived on Location',
+        classes: 'bg-[#172554] text-[#93C5FD] border-[#3B82F6]',
+      };
+    case 'completed':
+      return {
+        label: 'Completed — Receipt Sent',
+        classes: 'bg-[#064E3B] text-[#A7F3D0] border-[#10B981]',
+      };
+    case 'cancelled':
+      return {
+        label: 'Cancelled',
+        classes: 'bg-error-surface text-error border-error-border',
+      };
+  }
+}
 
 export function AppointmentsTab({
   activeSubTab,
@@ -77,11 +143,21 @@ export function AppointmentsTab({
   onBookWithProfile,
   onBookNow,
   highlightBookingId,
+  onApproveQuote,
+  onDeclineQuote,
+  onCancelBooking,
+  onSendChatMessage,
+  onMarkChatRead,
 }: AppointmentsTabProps) {
   const [lookupQuery, setLookupQuery] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
 
-  // Saved Signing Details form (Notary adaptation of Master MyGarageSection)
+  // Per-booking interactive state (chat toggle, inline cancel confirmation, busy)
+  const [openChatIds, setOpenChatIds] = useState<Record<string, boolean>>({});
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+  const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
+
+  // Saved Signing Details form
   const [label, setLabel] = useState('');
   const [locationType, setLocationType] = useState('home');
   const [streetAddress, setStreetAddress] = useState('');
@@ -94,7 +170,7 @@ export function AppointmentsTab({
   const [contactPhone, setContactPhone] = useState('');
   const [notes, setNotes] = useState('');
 
-  // Match live Firestore bookings for this browser's recent IDs OR an explicit lookup query
+  // Match live Firestore bookings for this browser's recent IDs, deep-link highlight ID, OR lookup query
   const visibleBookings = useMemo(() => {
     const q = lookupQuery.trim().toLowerCase();
     if (q) {
@@ -109,8 +185,10 @@ export function AppointmentsTab({
         return idMatch || emailMatch || phoneMatch || nameMatch;
       });
     }
-    return bookings.filter((b) => recentBookingIds.includes(b.id));
-  }, [bookings, recentBookingIds, lookupQuery]);
+    return bookings.filter(
+      (b) => recentBookingIds.includes(b.id) || (highlightBookingId && b.id === highlightBookingId)
+    );
+  }, [bookings, recentBookingIds, lookupQuery, highlightBookingId]);
 
   const handleAddProfile = (e: React.FormEvent) => {
     e.preventDefault();
@@ -173,8 +251,8 @@ export function AppointmentsTab({
               My Appointments &amp; Saved Signing Details
             </h2>
             <p className="text-chrome-light text-sm mt-2 max-w-2xl leading-relaxed">
-              Track your live mobile notarization status, review confirmed travel quotes, or save
-              frequent signing addresses and signer profiles for 1-click rebooking.
+              Track live dispatch updates as Georgina heads your way, approve updated travel quotes
+              in one tap, message Georgina directly, or save addresses for 1-click rebooking.
             </p>
           </div>
 
@@ -191,7 +269,7 @@ export function AppointmentsTab({
       <div className="chrome-divider" />
 
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12">
-        {/* Sub-tab Switcher (Exact Master Layout) */}
+        {/* Sub-tab Switcher */}
         <div className="flex flex-wrap items-center gap-3 mb-8">
           <button
             type="button"
@@ -204,9 +282,9 @@ export function AppointmentsTab({
           >
             <Calendar className="w-4 h-4" aria-hidden="true" />
             <span>My Appointments</span>
-            {recentBookingIds.length > 0 && (
+            {visibleBookings.length > 0 && (
               <span className="ml-1 px-2 py-0.5 rounded-full text-[11px] font-mono bg-primary text-on-primary font-extrabold">
-                {recentBookingIds.length}
+                {visibleBookings.length}
               </span>
             )}
           </button>
@@ -238,10 +316,12 @@ export function AppointmentsTab({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h3 className="font-slab text-lg font-bold text-secondary">
-                    Look Up an Appointment
+                    Look Up Your Appointment
                   </h3>
                   <p className="text-xs text-text-secondary mt-0.5">
-                    Enter your receipt ID (e.g. <span className="font-mono font-semibold">BK-123456</span>), email address, or phone number to view live updates.
+                    Enter your booking reference (e.g.{' '}
+                    <span className="font-mono font-semibold">BK-123456</span>), email address, or
+                    phone number to see live status, approve quotes, or chat with Georgina.
                   </p>
                 </div>
                 <div className="relative w-full sm:w-80">
@@ -253,7 +333,7 @@ export function AppointmentsTab({
                     type="text"
                     value={lookupQuery}
                     onChange={(e) => setLookupQuery(e.target.value)}
-                    placeholder="Confirmation #, email, or phone..."
+                    placeholder="Booking #, email, or phone..."
                     className="input-vellum w-full pl-10 pr-4 py-2.5 text-sm min-h-[44px]"
                   />
                 </div>
@@ -272,8 +352,8 @@ export function AppointmentsTab({
                 </h3>
                 <p className="text-sm text-text-secondary max-w-md mx-auto leading-relaxed">
                   {lookupQuery.trim()
-                    ? `We couldn't find a booking matching "${lookupQuery}". Double-check your receipt ID or call Georgina directly at ${siteConfig.brand.phoneDisplay}.`
-                    : 'Appointments you book on this device automatically appear here with real-time confirmation and travel fee updates. You can also search any booking above using your confirmation number or email.'}
+                    ? `We couldn't find a booking matching "${lookupQuery}". Double-check your booking reference or call Georgina directly at ${siteConfig.brand.phoneDisplay}.`
+                    : 'Appointments you book on this device automatically appear here with live dispatch tracking, quote approvals, and 2-way chat. You can also look up any booking above using your email or confirmation #.'}
                 </p>
                 <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
                   <button
@@ -294,77 +374,265 @@ export function AppointmentsTab({
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 gap-6">
                 {visibleBookings.map((booking) => {
+                  const status = normalizeBookingStatus(booking.status);
                   const srv = NOTARY_SERVICES.find((s) => s.id === booking.serviceId);
                   const loc = TRAVEL_OPTIONS.find((l) => l.id === booking.locationType);
-                  const badge = STATUS_BADGE[booking.status] || STATUS_BADGE.pending;
+                  const badge = getClientStatusBadge(status);
                   const isHighlighted = highlightBookingId === booking.id;
+                  const stepIdx = getProgressStepIndex(status);
+                  const needsQuoteApproval =
+                    status === 'quote_sent' || booking.pendingQuote?.status === 'pending';
+                  const unreadClient = booking.unreadByClientCount || 0;
+                  const isChatOpen = Boolean(openChatIds[booking.id]);
+                  const isBusy = busyBookingId === booking.id;
+                  const canCancel = status !== 'completed' && status !== 'cancelled';
 
                   return (
                     <article
                       key={booking.id}
                       className={`${
-                        isHighlighted ? 'card-chrome-enamel-featured' : 'card-chrome-enamel'
-                      } rounded-2xl p-6 flex flex-col justify-between gap-5`}
+                        isHighlighted || needsQuoteApproval
+                          ? 'card-chrome-enamel-featured'
+                          : 'card-chrome-enamel'
+                      } rounded-2xl p-5 sm:p-7 space-y-5`}
                     >
-                      <div>
-                        <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-border/70">
-                          <div>
+                      {/* Top Header */}
+                      <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-border/70">
+                        <div>
+                          <div className="flex items-center gap-2 flex-wrap">
                             <span className="font-mono text-xs font-bold text-primary tracking-wider">
-                              {booking.id}
+                              #{booking.id}
                             </span>
-                            <h3 className="font-slab text-lg font-bold text-secondary mt-0.5">
-                              {srv?.name || 'Mobile Notarial Act'}
-                            </h3>
-                            <p className="text-xs text-text-secondary">
-                              {booking.quantity} notarial act{booking.quantity > 1 ? 's' : ''} ·{' '}
-                              {loc?.name || booking.locationType}
+                            {booking.slotLocked && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-success">
+                                <Lock className="w-3 h-3" /> Hourly Slot Locked
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="font-slab text-xl font-bold text-secondary mt-0.5">
+                            {srv?.name || 'Mobile Notarial Act'}
+                          </h3>
+                          <p className="text-xs text-text-secondary">
+                            {booking.quantity} notarial act{booking.quantity > 1 ? 's' : ''} ·{' '}
+                            {loc?.name || booking.locationType}
+                          </p>
+                        </div>
+                        <span
+                          className={`px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider border ${badge.classes}`}
+                        >
+                          {badge.label}
+                        </span>
+                      </div>
+
+                      {/* 1. LIVE VISUAL STATUS PROGRESS BAR */}
+                      {status === 'cancelled' ? (
+                        <div className="p-4 rounded-xl bg-error-surface border border-error-border text-error text-xs sm:text-sm flex items-center gap-2.5">
+                          <XCircle className="w-5 h-5 shrink-0" />
+                          <div>
+                            <p className="font-bold">This appointment has been cancelled.</p>
+                            <p className="text-xs opacity-90">
+                              The time slot has been released. You may schedule a new appointment
+                              anytime.
                             </p>
                           </div>
-                          <span
-                            className={`px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider border ${badge.classes}`}
-                          >
-                            {badge.label}
-                          </span>
+                        </div>
+                      ) : (
+                        <div className="p-4 rounded-xl bg-[#0F131B] border border-primary/35 space-y-3">
+                          <div className="flex items-center justify-between text-[11px] text-chrome-light">
+                            <span className="font-bold uppercase tracking-wider text-primary-light">
+                              Live Dispatch Status
+                            </span>
+                            <span>{STATUS_META[status].description}</span>
+                          </div>
+                          <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
+                            {PROGRESS_STEPS.map((st, idx) => {
+                              const isDone = idx < stepIdx;
+                              const isCurrent = idx === stepIdx;
+                              return (
+                                <div key={st.key} className="flex flex-col items-center gap-1.5">
+                                  <div
+                                    className={`w-full h-2 rounded-full transition-all ${
+                                      isDone
+                                        ? 'bg-primary'
+                                        : isCurrent
+                                          ? 'bg-gradient-to-r from-primary to-[#F2DC9B] shadow-[0_0_10px_rgba(212,180,106,0.6)]'
+                                          : 'bg-[#22293A]'
+                                    }`}
+                                  />
+                                  <span
+                                    className={`text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-center ${
+                                      isCurrent
+                                        ? 'text-[#F2DC9B]'
+                                        : isDone
+                                          ? 'text-primary'
+                                          : 'text-chrome-light/50'
+                                    }`}
+                                  >
+                                    {st.label}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {/* Live En Route ETA Banner */}
+                          {status === 'en_route' && (
+                            <div className="mt-2 p-3 rounded-lg bg-[#1E1A11] border border-primary/60 flex items-center gap-2.5 text-xs sm:text-sm text-[#F2DC9B]">
+                              <Car className="w-4 h-4 shrink-0" />
+                              <div>
+                                <strong className="uppercase tracking-wider text-[11px] block">
+                                  Georgina is En Route
+                                </strong>
+                                <span className="text-white font-medium">
+                                  {booking.etaNote || 'Heading to your location now!'}
+                                </span>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Arrived Banner */}
+                          {status === 'arrived' && (
+                            <div className="mt-2 p-3 rounded-lg bg-[#172554]/60 border border-[#3B82F6]/60 flex items-center gap-2.5 text-xs sm:text-sm text-[#DBEAFE]">
+                              <MapPin className="w-4 h-4 shrink-0 text-[#93C5FD]" />
+                              <span>
+                                <strong>Georgina has arrived on location!</strong> Please have your
+                                valid government-issued photo ID and unsigned documents ready.
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* 2. INTERACTIVE APPROVE / DECLINE UPDATED TRAVEL QUOTE CARD */}
+                      {needsQuoteApproval && (
+                        <div className="p-5 rounded-2xl bg-gradient-to-br from-[#1C170D] via-[#121722] to-[#0F131B] border-2 border-[#D4B46A] text-on-secondary space-y-4 shadow-xl">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-[#F2DC9B]">
+                                <Sparkles className="w-3.5 h-3.5" /> Action Required · Updated Quote
+                              </span>
+                              <h4 className="font-slab text-lg font-bold text-white mt-0.5">
+                                Please Approve Your Updated Travel &amp; Notarial Quote
+                              </h4>
+                            </div>
+                            <span className="font-mono text-xl font-bold text-[#F2DC9B]">
+                              ${(booking.pendingQuote?.total ?? booking.estimatedTotal).toFixed(2)}
+                            </span>
+                          </div>
+
+                          {booking.pendingQuote?.note && (
+                            <p className="text-xs sm:text-sm text-[#F3EFE4] bg-[#0B0E14]/80 border-l-3 border-[#D4B46A] px-3.5 py-2.5 rounded-lg">
+                              <strong className="text-[#F2DC9B]">Note from Georgina:</strong>{' '}
+                              {booking.pendingQuote.note}
+                            </p>
+                          )}
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs bg-[#0B0E14]/70 p-3.5 rounded-xl border border-primary/25">
+                            <div>
+                              <span className="text-chrome-light text-[10px] uppercase block">
+                                Statutory Notarial Fee
+                              </span>
+                              <span className="font-mono font-bold text-white">
+                                ${(booking.pendingQuote?.notaryFee ?? booking.estimatedNotaryFee).toFixed(2)}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-chrome-light text-[10px] uppercase block">
+                                Agreed Mobile Travel Fee
+                              </span>
+                              <span className="font-mono font-bold text-white">
+                                ${(booking.pendingQuote?.travelFee ?? booking.estimatedTravelFee).toFixed(2)}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-chrome-light text-[10px] uppercase block">
+                                Proposed Date &amp; Slot
+                              </span>
+                              <span className="font-mono font-bold text-[#F2DC9B]">
+                                {booking.pendingQuote?.date || booking.date} ·{' '}
+                                {booking.pendingQuote?.timeSlot || booking.timeSlot}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-col sm:flex-row gap-2.5">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={async () => {
+                                setBusyBookingId(booking.id);
+                                try {
+                                  await onApproveQuote(booking);
+                                } finally {
+                                  setBusyBookingId(null);
+                                }
+                              }}
+                              className="btn-enamel-red flex-1 py-3 px-5 rounded-xl text-xs font-bold uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 min-h-[46px] cursor-pointer disabled:opacity-60"
+                            >
+                              <CheckCircle2 className="w-4 h-4" />
+                              <span>
+                                {isBusy ? 'Confirming...' : 'Approve Quote & Lock My Slot'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={async () => {
+                                setBusyBookingId(booking.id);
+                                try {
+                                  await onDeclineQuote(booking);
+                                } finally {
+                                  setBusyBookingId(null);
+                                }
+                              }}
+                              className="btn-enamel-navy py-3 px-5 rounded-xl text-xs font-bold uppercase tracking-wider text-chrome-light hover:text-white inline-flex items-center justify-center gap-2 min-h-[46px] cursor-pointer disabled:opacity-60"
+                            >
+                              <AlertCircle className="w-4 h-4" />
+                              <span>Decline / Request Adjustment</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Appointment Window & Address */}
+                      <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        <div className="bg-surface-muted/80 rounded-xl p-3.5 border border-border/60">
+                          <dt className="text-text-secondary font-semibold uppercase tracking-wider text-[10px] flex items-center gap-1.5">
+                            <Clock className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
+                            Appointment Window
+                          </dt>
+                          <dd className="font-bold text-secondary mt-1">
+                            {booking.date} ·{' '}
+                            <span className="font-mono text-primary">{booking.timeSlot}</span>
+                          </dd>
                         </div>
 
-                        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs mt-4">
-                          <div className="bg-surface-muted/80 rounded-xl p-3 border border-border/60">
-                            <dt className="text-text-secondary font-semibold uppercase tracking-wider text-[10px] flex items-center gap-1.5">
-                              <Clock className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
-                              Appointment Window
-                            </dt>
-                            <dd className="font-bold text-secondary mt-1">
-                              {booking.date} · <span className="font-mono text-primary">{booking.timeSlot}</span>
-                            </dd>
-                          </div>
+                        <div className="bg-surface-muted/80 rounded-xl p-3.5 border border-border/60">
+                          <dt className="text-text-secondary font-semibold uppercase tracking-wider text-[10px] flex items-center gap-1.5">
+                            <MapPin className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
+                            Signing Location
+                          </dt>
+                          <dd className="font-semibold text-secondary mt-1 break-words">
+                            {booking.customAddress}
+                          </dd>
+                        </div>
+                      </dl>
 
-                          <div className="bg-surface-muted/80 rounded-xl p-3 border border-border/60">
-                            <dt className="text-text-secondary font-semibold uppercase tracking-wider text-[10px] flex items-center gap-1.5">
-                              <MapPin className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
-                              Signing Location
-                            </dt>
-                            <dd className="font-semibold text-secondary mt-1 break-words">
-                              {booking.customAddress}
-                            </dd>
-                          </div>
-                        </dl>
-
-                        {booking.additionalNotes && (
-                          <div className="mt-3 p-3 rounded-xl bg-surface-muted/60 border border-border/60 text-xs text-text-secondary">
-                            <span className="font-bold text-secondary">Notes: </span>
-                            {booking.additionalNotes}
-                          </div>
-                        )}
-                      </div>
+                      {booking.additionalNotes && (
+                        <div className="p-3 rounded-xl bg-surface-muted/60 border border-border/60 text-xs text-text-secondary">
+                          <span className="font-bold text-secondary">Notes: </span>
+                          {booking.additionalNotes}
+                        </div>
+                      )}
 
                       {/* Itemized Estimate Strip */}
                       <div className="card-navy-enamel rounded-xl p-4 text-on-secondary">
                         <div className="grid grid-cols-3 gap-2 text-center">
                           <div>
                             <p className="text-[10px] uppercase tracking-wider text-chrome-light">
-                              Statutory Fee
+                              FL Statutory Fee
                             </p>
                             <p className="font-mono font-bold text-sm text-on-secondary mt-0.5 tabular-nums">
                               ${booking.estimatedNotaryFee.toFixed(2)}
@@ -372,7 +640,7 @@ export function AppointmentsTab({
                           </div>
                           <div className="border-x border-primary/25">
                             <p className="text-[10px] uppercase tracking-wider text-chrome-light">
-                              Travel Fee
+                              Mobile Travel Fee
                             </p>
                             <p className="font-mono font-bold text-sm text-on-secondary mt-0.5 tabular-nums">
                               ${booking.estimatedTravelFee.toFixed(2)}
@@ -380,7 +648,7 @@ export function AppointmentsTab({
                           </div>
                           <div>
                             <p className="text-[10px] uppercase tracking-wider text-primary-light font-semibold">
-                              Est. Total
+                              Total
                             </p>
                             <p className="font-mono font-bold text-base text-primary-light mt-0.5 tabular-nums">
                               ${booking.estimatedTotal.toFixed(2)}
@@ -388,6 +656,85 @@ export function AppointmentsTab({
                           </div>
                         </div>
                       </div>
+
+                      {/* 3. CHAT & CANCEL ACTION BAR */}
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenChatIds((prev) => ({
+                              ...prev,
+                              [booking.id]: !prev[booking.id],
+                            }))
+                          }
+                          className="btn-enamel-navy px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider text-primary-light inline-flex items-center gap-2 cursor-pointer min-h-[42px]"
+                        >
+                          <MessageSquare className="w-4 h-4" />
+                          <span>{isChatOpen ? 'Hide Live Chat' : 'Message Georgina'}</span>
+                          {unreadClient > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-[#C62026] text-white text-[10px] font-mono font-bold">
+                              {unreadClient} new
+                            </span>
+                          )}
+                        </button>
+
+                        {canCancel && (
+                          <div>
+                            {confirmCancelId === booking.id ? (
+                              <div className="flex items-center gap-2 bg-error-surface border border-error-border px-3 py-1.5 rounded-xl">
+                                <span className="text-xs font-bold text-error">
+                                  Cancel this signing?
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmCancelId(null)}
+                                  className="px-2.5 py-1 rounded-lg bg-white text-secondary text-xs font-bold border border-border cursor-pointer"
+                                >
+                                  Keep
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={async () => {
+                                    setBusyBookingId(booking.id);
+                                    try {
+                                      await onCancelBooking(booking);
+                                      setConfirmCancelId(null);
+                                    } finally {
+                                      setBusyBookingId(null);
+                                    }
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-error text-white text-xs font-bold cursor-pointer"
+                                >
+                                  Yes, Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmCancelId(booking.id)}
+                                className="px-3.5 py-2 rounded-xl text-xs font-bold text-text-secondary hover:text-error hover:bg-error-surface border border-transparent hover:border-error-border transition-colors cursor-pointer"
+                              >
+                                Cancel Request
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Real-Time 2-Way Chat Thread */}
+                      {isChatOpen && (
+                        <div className="pt-2">
+                          <BookingChatPanel
+                            booking={booking}
+                            viewerRole="client"
+                            senderName={booking.clientName}
+                            onSendMessage={onSendChatMessage}
+                            onMarkRead={onMarkChatRead}
+                            compact
+                          />
+                        </div>
+                      )}
                     </article>
                   );
                 })}
@@ -396,7 +743,7 @@ export function AppointmentsTab({
           </div>
         )}
 
-        {/* SUB-TAB 2: SAVED SIGNING DETAILS (Notary adaptation of MyGarageSection) */}
+        {/* SUB-TAB 2: SAVED SIGNING DETAILS */}
         {activeSubTab === 'saved' && (
           <div className="space-y-6">
             <div className="card-navy-enamel rounded-2xl p-6 text-on-secondary flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -668,7 +1015,10 @@ export function AppointmentsTab({
 
                         <div className="mt-4 space-y-1.5 text-xs text-text-secondary">
                           <p className="flex items-start gap-2">
-                            <MapPin className="w-3.5 h-3.5 text-primary shrink-0 mt-0.5" aria-hidden="true" />
+                            <MapPin
+                              className="w-3.5 h-3.5 text-primary shrink-0 mt-0.5"
+                              aria-hidden="true"
+                            />
                             <span>
                               {profile.streetAddress}, {profile.city}
                               {profile.zipCode ? `, FL ${profile.zipCode}` : ''}
@@ -676,9 +1026,13 @@ export function AppointmentsTab({
                           </p>
                           {brk && (
                             <p className="flex items-center gap-2">
-                              <FileText className="w-3.5 h-3.5 text-primary shrink-0" aria-hidden="true" />
+                              <FileText
+                                className="w-3.5 h-3.5 text-primary shrink-0"
+                                aria-hidden="true"
+                              />
                               <span>
-                                Est. Bracket: <strong className="text-secondary">{brk.milesRange}</strong>
+                                Est. Bracket:{' '}
+                                <strong className="text-secondary">{brk.milesRange}</strong>
                               </span>
                             </p>
                           )}

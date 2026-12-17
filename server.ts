@@ -3,6 +3,7 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { calculateTravelFeeFromMiles, type TripFeeCalculation } from './src/utils/tripFeeCalculator.ts';
+import { handleSendEmailRequest } from './api/lib/resendEmailEngine.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -61,7 +62,22 @@ function setCachedTrip(key: string, payload: CachedTripEntry['payload']) {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '16kb' }));
+  app.use(express.json({ limit: '32kb' }));
+
+  app.post('/api/send-email', async (req, res) => {
+    try {
+      const { httpStatus, body } = await handleSendEmailRequest(req.body);
+      res.status(httpStatus).json(body);
+    } catch (err) {
+      console.error('Unhandled /api/send-email error:', err);
+      res.status(500).json({
+        ok: false,
+        simulated: false,
+        results: [],
+        error: 'Internal email dispatch error.',
+      });
+    }
+  });
 
   app.post('/api/calculate-trip', async (req, res) => {
     const rawDestination =

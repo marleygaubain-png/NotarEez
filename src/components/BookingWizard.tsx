@@ -1,5 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { NOTARY_SERVICES, TRAVEL_OPTIONS, TRAVEL_BRACKETS, Booking, ContactInquiry, WeeklySchedule, ALL_TIME_SLOTS, isTypicalWorkingHour } from '../types';
+import {
+  NOTARY_SERVICES,
+  TRAVEL_OPTIONS,
+  TRAVEL_BRACKETS,
+  Booking,
+  ContactInquiry,
+  DateSlotBlocks,
+  WeeklySchedule,
+  isTypicalWorkingHour,
+  isSlotLockedStatus,
+} from '../types';
 import type { BookingPrefill } from '../config/siteConfig';
 import { 
   Calendar as CalendarIcon, Clock, MapPin, User, Mail, Phone, 
@@ -14,6 +24,8 @@ interface BookingWizardProps {
   onBookingCreated: (booking: Booking) => void;
   onInquiryCreated: (inquiry: ContactInquiry) => void;
   schedule: WeeklySchedule;
+  existingBookings?: Booking[];
+  dateSlotBlocks?: DateSlotBlocks;
   initialPrefill?: BookingPrefill | null;
   onClearPrefill?: () => void;
 }
@@ -22,6 +34,8 @@ export default function BookingWizard({
   onBookingCreated,
   onInquiryCreated,
   schedule,
+  existingBookings = [],
+  dateSlotBlocks = {},
   initialPrefill,
   onClearPrefill,
 }: BookingWizardProps) {
@@ -124,6 +138,17 @@ export default function BookingWizard({
     if (!dateStr || !slotStr || !schedule) return 'home';
     const day = getDayOfWeek(dateStr);
     return (schedule[day] && schedule[day][slotStr]) || 'home';
+  };
+
+  const getSlotDisableReason = (dateStr: string, slotStr: string): '' | 'Booked' | 'Blocked' | 'Off' => {
+    if (!dateStr) return '';
+    const isLockedByBooking = existingBookings.some(
+      (b) => b.date === dateStr && b.timeSlot === slotStr && isSlotLockedStatus(b.status)
+    );
+    if (isLockedByBooking) return 'Booked';
+    if (dateSlotBlocks[`${dateStr}|${slotStr}`]) return 'Blocked';
+    if (getSlotStatus(dateStr, slotStr) === 'unavailable') return 'Off';
+    return '';
   };
 
   const isForcedInquiry = selectedDate && selectedSlot ? (
@@ -296,6 +321,7 @@ export default function BookingWizard({
       setStep(5);
     } else {
       const bookingId = 'BK-' + Math.floor(100000 + Math.random() * 900000);
+      const nowIso = new Date().toISOString();
 
       const newBooking: Booking = {
         id: bookingId,
@@ -314,8 +340,21 @@ export default function BookingWizard({
         estimatedNotaryFee: notaryFee,
         estimatedTravelFee: travelFee,
         estimatedTotal: total,
-        status: 'confirmed', // Instantly confirm to simulate seamless experience
-        createdAt: new Date().toISOString()
+        status: 'pending_review',
+        slotLocked: false,
+        statusHistory: [
+          {
+            status: 'pending_review',
+            label: 'Pending Review',
+            timestamp: nowIso,
+            actor: 'client',
+            note: 'Booking request submitted online',
+          },
+        ],
+        emailLog: [],
+        unreadByOwnerCount: 0,
+        unreadByClientCount: 0,
+        createdAt: nowIso
       };
 
       onBookingCreated(newBooking);
@@ -772,7 +811,8 @@ export default function BookingWizard({
                           </span>
                           <div className="grid grid-cols-2 gap-2">
                             {timeSlots.standard.map(slot => {
-                              const isUnavailable = selectedDate ? getSlotStatus(selectedDate, slot) === 'unavailable' : false;
+                              const disableReason = getSlotDisableReason(selectedDate, slot);
+                              const isUnavailable = Boolean(disableReason);
                               return (
                                 <button
                                   key={slot}
@@ -787,7 +827,7 @@ export default function BookingWizard({
                                         : 'bg-white text-[#1E242B] border-[#D8CEB8] hover:border-[#A8833E] hover:bg-[#FAF4E6]'
                                   }`}
                                 >
-                                  {slot}{isUnavailable ? ' (Off)' : ''}
+                                  {slot}{disableReason ? ` (${disableReason})` : ''}
                                 </button>
                               );
                             })}
@@ -801,7 +841,8 @@ export default function BookingWizard({
                           </span>
                           <div className="grid grid-cols-2 gap-2">
                             {timeSlots.afterHours.map(slot => {
-                              const isUnavailable = selectedDate ? getSlotStatus(selectedDate, slot) === 'unavailable' : false;
+                              const disableReason = getSlotDisableReason(selectedDate, slot);
+                              const isUnavailable = Boolean(disableReason);
                               return (
                                 <button
                                   key={slot}
@@ -816,7 +857,7 @@ export default function BookingWizard({
                                         : 'bg-[#FAF4E6] text-[#6E521F] border-[#C8A45D]/45 hover:border-[#A8833E]'
                                   }`}
                                 >
-                                  {slot}{isUnavailable ? ' (Off)' : ''}
+                                  {slot}{disableReason ? ` (${disableReason})` : ''}
                                 </button>
                               );
                             })}
@@ -830,7 +871,8 @@ export default function BookingWizard({
                           </span>
                           <div className="grid grid-cols-2 gap-2">
                             {timeSlots.emergency.map(slot => {
-                              const isUnavailable = selectedDate ? getSlotStatus(selectedDate, slot) === 'unavailable' : false;
+                              const disableReason = getSlotDisableReason(selectedDate, slot);
+                              const isUnavailable = Boolean(disableReason);
                               return (
                                 <button
                                   key={slot}
@@ -845,7 +887,7 @@ export default function BookingWizard({
                                         : 'bg-[#FFF5F5] text-[#8C2D2D] border-[#E5B8B8] hover:border-[#B94A4A]'
                                   }`}
                                 >
-                                  {slot}{isUnavailable ? ' (Off)' : ''}
+                                  {slot}{disableReason ? ` (${disableReason})` : ''}
                                 </button>
                               );
                             })}
@@ -1065,13 +1107,13 @@ export default function BookingWizard({
                 ) : (
                   <div>
                     <h3 className="font-display text-2xl md:text-3xl font-bold text-[#11161F]">
-                      Notarization Confirmed!
+                      Booking Request Received!
                     </h3>
                     <p className="text-xs text-[#755928] font-mono font-bold mt-1 uppercase tracking-wider">
-                      Receipt ID: {createdBooking ? createdBooking.id : 'BK-INSTANT'}
+                      Booking Ref: {createdBooking ? createdBooking.id : 'BK-REQUEST'} · Pending Notary Confirmation
                     </p>
                     <p className="text-sm text-[#4A5360] mt-2 max-w-md mx-auto leading-relaxed">
-                      Your appointment has been registered with <strong>Georgina Aubain</strong>. Your itemized Florida statutory and mileage-based travel summary is ready below.
+                      Your request has been sent to <strong>Georgina Aubain</strong> along with an email confirmation. Track live status updates, approve any quote updates, or message Georgina anytime in <strong>My Appointments</strong>.
                     </p>
                   </div>
                 )}

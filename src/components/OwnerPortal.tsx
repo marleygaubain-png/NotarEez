@@ -1,1205 +1,2244 @@
-import React, { useState } from 'react';
-import { Booking, ContactInquiry, NOTARY_SERVICES, WeeklySchedule, ALL_TIME_SLOTS, DAYS_OF_WEEK, isTypicalWorkingHour } from '../types';
-import { 
-  Calendar, CheckCircle, Clock, XCircle, Search, Mail, Phone, 
-  MapPin, Shield, DollarSign, Award, MessageSquare, 
-  Filter, UserCheck, Sliders, RefreshCw, LogOut, Key, Trash2, ArrowRight
+import React, { useMemo, useState } from 'react';
+import {
+  ALL_TIME_SLOTS,
+  Booking,
+  CanonicalBookingStatus,
+  ContactInquiry,
+  DAYS_OF_WEEK,
+  DEFAULT_WEEKLY_SCHEDULE,
+  DateSlotBlocks,
+  NOTARY_SERVICES,
+  STATUS_META,
+  ScheduleStatus,
+  WeeklySchedule,
+  isSlotLockedStatus,
+  normalizeBookingStatus,
+} from '../types';
+import { BookingChatPanel } from './BookingChatPanel';
+import {
+  AlertCircle,
+  Ban,
+  Calendar,
+  CalendarClock,
+  Car,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Clock,
+  Cloud,
+  CloudOff,
+  DollarSign,
+  Edit3,
+  FileCheck,
+  History,
+  Inbox,
+  Key,
+  Lock,
+  LogOut,
+  Mail,
+  MapPin,
+  MessageSquare,
+  Navigation,
+  Phone,
+  Receipt,
+  RefreshCw,
+  Send,
+  Shield,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Unlock,
+  UserCheck,
+  X,
+  Zap,
 } from 'lucide-react';
+
+export interface QuoteModalSubmission {
+  serviceId: string;
+  quantity: number;
+  notaryFee: number;
+  travelFee: number;
+  total: number;
+  date: string;
+  timeSlot: string;
+  customAddress: string;
+  note?: string;
+}
 
 interface OwnerPortalProps {
   bookings: Booking[];
   inquiries: ContactInquiry[];
-  onStatusChange: (bookingId: string, status: Booking['status']) => void;
+  schedule: WeeklySchedule;
+  dateSlotBlocks: DateSlotBlocks;
+  onTransitionStatus: (
+    booking: Booking,
+    nextStatus: CanonicalBookingStatus,
+    options?: { etaNote?: string; note?: string; cancelReason?: string }
+  ) => Promise<void>;
+  onSendUpdatedQuote: (
+    booking: Booking,
+    quote: QuoteModalSubmission,
+    mode: 'quote_sent' | 'accepted'
+  ) => Promise<void>;
+  onConvertInquiryToBooking: (
+    inquiry: ContactInquiry,
+    quote: QuoteModalSubmission,
+    mode: 'quote_sent' | 'accepted'
+  ) => Promise<void>;
+  onSendChatMessage: (
+    booking: Booking,
+    text: string,
+    senderRole: 'owner' | 'client',
+    senderName: string
+  ) => Promise<void>;
+  onMarkChatRead: (bookingId: string, viewerRole: 'owner' | 'client') => void;
+  onResendReceiptEmail: (booking: Booking) => Promise<void>;
   onDeleteBooking: (bookingId: string) => void;
   onDeleteInquiry: (inquiryId: string) => void;
-  onUpdateBookingFee?: (bookingId: string, travelFee: number, notaryFee: number, totalFee: number) => void;
-  onConvertInquiryToBooking?: (booking: Booking, inquiryId: string) => void;
-  schedule: WeeklySchedule;
   onScheduleChange: (updated: WeeklySchedule) => void;
+  onToggleDateSlotBlock: (date: string, slot: string) => void;
   onSignOut: () => void;
-  currentUsername?: string;
-  currentPassword?: string;
-  onCredentialsChange?: (username: string, password: string) => void;
+  currentUsername: string;
+  currentPassword: string;
+  onCredentialsChange: (newUsername: string, newPassword: string) => void;
   isSynced?: boolean;
   syncError?: string | null;
 }
 
-export default function OwnerPortal({ 
-  bookings, 
-  inquiries, 
-  onStatusChange, 
-  onDeleteBooking, 
-  onDeleteInquiry,
-  onUpdateBookingFee,
+type OwnerTab = 'queue' | 'pending' | 'messages' | 'schedule' | 'completed';
+
+const ETA_PRESETS = ['15 mins away', '10 mins away', '5 mins away', 'Arriving shortly'];
+
+function getTodayIso(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function addDaysIso(isoDate: string, delta: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, (d || 1) + delta);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(
+    dt.getDate()
+  ).padStart(2, '0')}`;
+}
+
+function getSlotOrderIndex(slot: string): number {
+  const idx = ALL_TIME_SLOTS.indexOf(slot);
+  return idx >= 0 ? idx : 99;
+}
+
+function formatShortTimestamp(iso?: string): string {
+  if (!iso) return '—';
+  try {
+    return new Date(iso).toLocaleString([], {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  } catch {
+    return iso;
+  }
+}
+
+function getStatusPillClasses(status: CanonicalBookingStatus): string {
+  switch (status) {
+    case 'pending_review':
+      return 'bg-warning-surface text-warning border-warning-border';
+    case 'quote_sent':
+      return 'bg-[#1E1A11] text-[#F2DC9B] border-[#C9A243]';
+    case 'accepted':
+      return 'bg-success-surface text-success border-success-border';
+    case 'en_route':
+      return 'bg-info-surface text-info border-info-border';
+    case 'arrived':
+      return 'bg-[#172554] text-[#93C5FD] border-[#3B82F6]';
+    case 'completed':
+      return 'bg-[#064E3B] text-[#A7F3D0] border-[#10B981]';
+    case 'cancelled':
+      return 'bg-error-surface text-error border-error-border';
+  }
+}
+
+export default function OwnerPortal({
+  bookings,
+  inquiries,
+  schedule,
+  dateSlotBlocks,
+  onTransitionStatus,
+  onSendUpdatedQuote,
   onConvertInquiryToBooking,
-  schedule, 
+  onSendChatMessage,
+  onMarkChatRead,
+  onResendReceiptEmail,
+  onDeleteBooking,
+  onDeleteInquiry,
   onScheduleChange,
+  onToggleDateSlotBlock,
   onSignOut,
-  currentUsername = 'GMarieA',
-  currentPassword = '2406Talon',
+  currentUsername,
+  currentPassword,
   onCredentialsChange,
   isSynced = true,
-  syncError = null
+  syncError = null,
 }: OwnerPortalProps) {
-  const [activeTab, setActiveTab] = useState<'bookings' | 'inquiries' | 'schedule' | 'insights' | 'settings'>('bookings');
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | Booking['status']>('all');
-  const [selectedScheduleDay, setSelectedScheduleDay] = useState<string>('Monday');
+  const [activeTab, setActiveTab] = useState<OwnerTab>('queue');
 
-  // Credentials settings state
-  const [usernameInput, setUsernameInput] = useState(currentUsername);
-  const [passwordInput, setPasswordInput] = useState(currentPassword);
-  const [settingsMsg, setSettingsMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  // Per-booking ETA draft & busy state
+  const [etaDrafts, setEtaDrafts] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmDeleteInquiryId, setConfirmDeleteInquiryId] = useState<string | null>(null);
 
-  // Edit Fee Modal State
-  const [editingFeeBooking, setEditingFeeBooking] = useState<Booking | null>(null);
-  const [editTravelFee, setEditTravelFee] = useState<number>(0);
-  const [editNotaryFee, setEditNotaryFee] = useState<number>(0);
+  // Slide-over chat drawer (from Queue / Pending / Completed)
+  const [chatDrawerBookingId, setChatDrawerBookingId] = useState<string | null>(null);
+  // Selected thread in Messages tab
+  const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
 
-  // Convert Inquiry to Booking Modal State
-  const [convertingInquiry, setConvertingInquiry] = useState<ContactInquiry | null>(null);
-  const [convName, setConvName] = useState('');
-  const [convEmail, setConvEmail] = useState('');
-  const [convPhone, setConvPhone] = useState('');
-  const [convServiceId, setConvServiceId] = useState('acknowledgment');
-  const [convQuantity, setConvQuantity] = useState(1);
-  const [convLocationType, setConvLocationType] = useState('home');
-  const [convAddress, setConvAddress] = useState('');
-  const [convDate, setConvDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [convTimeSlot, setConvTimeSlot] = useState('10:00 AM');
-  const [convNotaryFee, setConvNotaryFee] = useState(10);
-  const [convTravelFee, setConvTravelFee] = useState(25);
-  const [convNotes, setConvNotes] = useState('');
+  // Quote Editor / Inquiry Converter modal state
+  const [quoteModalTarget, setQuoteModalTarget] = useState<
+    | { kind: 'booking'; booking: Booking }
+    | { kind: 'inquiry'; inquiry: ContactInquiry }
+    | null
+  >(null);
+  const [qServiceId, setQServiceId] = useState(NOTARY_SERVICES[0].id);
+  const [qQuantity, setQQuantity] = useState(1);
+  const [qTravelFee, setQTravelFee] = useState('25');
+  const [qDate, setQDate] = useState(getTodayIso());
+  const [qTimeSlot, setQTimeSlot] = useState('10:00 AM');
+  const [qAddress, setQAddress] = useState('');
+  const [qNote, setQNote] = useState('');
+  const [qSubmitting, setQSubmitting] = useState(false);
 
-  const handleSaveCredentials = () => {
-    if (!usernameInput.trim()) {
-      setSettingsMsg({ text: 'Username cannot be blank.', type: 'error' });
+  // Schedule Tab: Daily Slot Inspector date
+  const [selectedScheduleDate, setSelectedScheduleDate] = useState<string>(getTodayIso());
+
+  // Completed & Audit Log filters + expanded audit rows
+  const [auditFilter, setAuditFilter] = useState<'completed' | 'cancelled' | 'all'>('completed');
+  const [expandedAuditIds, setExpandedAuditIds] = useState<Record<string, boolean>>({});
+
+  // Security Settings Modal
+  const [showSecurityModal, setShowSecurityModal] = useState(false);
+  const [secUsername, setSecUsername] = useState(currentUsername);
+  const [secCurrentPass, setSecCurrentPass] = useState('');
+  const [secNewPass, setSecNewPass] = useState('');
+  const [secConfirmPass, setSecConfirmPass] = useState('');
+  const [secFeedback, setSecFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
+    null
+  );
+
+  const todayIso = getTodayIso();
+
+  // Partition bookings by lifecycle stage
+  const queueBookings = useMemo(() => {
+    return bookings
+      .filter((b) => {
+        const s = normalizeBookingStatus(b.status);
+        return s === 'accepted' || s === 'en_route' || s === 'arrived';
+      })
+      .sort((a, b) => {
+        if (a.date !== b.date) return a.date.localeCompare(b.date);
+        return getSlotOrderIndex(a.timeSlot) - getSlotOrderIndex(b.timeSlot);
+      });
+  }, [bookings]);
+
+  const pendingBookings = useMemo(() => {
+    return bookings
+      .filter((b) => {
+        const s = normalizeBookingStatus(b.status);
+        return s === 'pending_review' || s === 'quote_sent';
+      })
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }, [bookings]);
+
+  const completedOrCancelledBookings = useMemo(() => {
+    return bookings
+      .filter((b) => {
+        const s = normalizeBookingStatus(b.status);
+        if (auditFilter === 'completed') return s === 'completed';
+        if (auditFilter === 'cancelled') return s === 'cancelled';
+        return true;
+      })
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }, [bookings, auditFilter]);
+
+  const totalUnreadMessages = useMemo(() => {
+    return bookings.reduce((sum, b) => sum + (b.unreadByOwnerCount || 0), 0);
+  }, [bookings]);
+
+  const chatThreads = useMemo(() => {
+    return [...bookings].sort((a, b) => {
+      const unreadDiff = (b.unreadByOwnerCount || 0) - (a.unreadByOwnerCount || 0);
+      if (unreadDiff !== 0) return unreadDiff;
+      const aTs = new Date(a.lastMessageAt || a.createdAt || 0).getTime();
+      const bTs = new Date(b.lastMessageAt || b.createdAt || 0).getTime();
+      return bTs - aTs;
+    });
+  }, [bookings]);
+
+  const activeThreadBooking = useMemo(() => {
+    if (selectedThreadId) {
+      const found = bookings.find((b) => b.id === selectedThreadId);
+      if (found) return found;
+    }
+    return chatThreads[0] || null;
+  }, [bookings, chatThreads, selectedThreadId]);
+
+  const drawerBooking = useMemo(() => {
+    if (!chatDrawerBookingId) return null;
+    return bookings.find((b) => b.id === chatDrawerBookingId) || null;
+  }, [bookings, chatDrawerBookingId]);
+
+  const completedRevenue = useMemo(() => {
+    return bookings
+      .filter((b) => normalizeBookingStatus(b.status) === 'completed')
+      .reduce((acc, b) => acc + (b.estimatedTotal || 0), 0);
+  }, [bookings]);
+
+  // Quote Modal helpers
+  const openEditQuoteForBooking = (booking: Booking) => {
+    setQuoteModalTarget({ kind: 'booking', booking });
+    setQServiceId(booking.pendingQuote?.serviceId || booking.serviceId || NOTARY_SERVICES[0].id);
+    setQQuantity(booking.pendingQuote?.quantity || booking.quantity || 1);
+    setQTravelFee(
+      String(booking.pendingQuote?.travelFee ?? booking.estimatedTravelFee ?? 25)
+    );
+    setQDate(booking.pendingQuote?.date || booking.date || todayIso);
+    setQTimeSlot(booking.pendingQuote?.timeSlot || booking.timeSlot || '10:00 AM');
+    setQAddress(booking.customAddress || '');
+    setQNote(booking.pendingQuote?.note || '');
+  };
+
+  const openConvertForInquiry = (inquiry: ContactInquiry) => {
+    setQuoteModalTarget({ kind: 'inquiry', inquiry });
+    // Attempt light parse of slot/date if generated by Forced Inquiry
+    const dateMatch = inquiry.message.match(/(\d{4}-\d{2}-\d{2})/);
+    const slotMatch = inquiry.message.match(/at (\d{1,2}:\d{2}\s?[AP]M)/i);
+    setQServiceId(NOTARY_SERVICES[0].id);
+    setQQuantity(1);
+    setQTravelFee('25');
+    setQDate(dateMatch?.[1] || todayIso);
+    setQTimeSlot(slotMatch?.[1]?.toUpperCase() || '10:00 AM');
+    setQAddress('');
+    setQNote('');
+  };
+
+  const selectedQService =
+    NOTARY_SERVICES.find((s) => s.id === qServiceId) || NOTARY_SERVICES[0];
+  const computedQNotaryFee = selectedQService.fee * Math.max(1, qQuantity);
+  const parsedQTravelFee = Math.max(0, Number(qTravelFee) || 0);
+  const computedQTotal = computedQNotaryFee + parsedQTravelFee;
+
+  const isSlotConflictingInModal = useMemo(() => {
+    const excludeId =
+      quoteModalTarget?.kind === 'booking' ? quoteModalTarget.booking.id : null;
+    return bookings.find(
+      (b) =>
+        b.id !== excludeId &&
+        b.date === qDate &&
+        b.timeSlot === qTimeSlot &&
+        isSlotLockedStatus(b.status)
+    );
+  }, [bookings, qDate, qTimeSlot, quoteModalTarget]);
+
+  const handleQuoteModalSubmit = async (mode: 'quote_sent' | 'accepted') => {
+    if (!quoteModalTarget || qSubmitting) return;
+    setQSubmitting(true);
+    try {
+      const payload: QuoteModalSubmission = {
+        serviceId: qServiceId,
+        quantity: Math.max(1, qQuantity),
+        notaryFee: computedQNotaryFee,
+        travelFee: parsedQTravelFee,
+        total: computedQTotal,
+        date: qDate,
+        timeSlot: qTimeSlot,
+        customAddress: qAddress.trim() || 'Mobile Signing Address (Confirm with Client)',
+        note: qNote.trim() || undefined,
+      };
+      if (quoteModalTarget.kind === 'booking') {
+        await onSendUpdatedQuote(quoteModalTarget.booking, payload, mode);
+      } else {
+        await onConvertInquiryToBooking(quoteModalTarget.inquiry, payload, mode);
+      }
+      setQuoteModalTarget(null);
+    } finally {
+      setQSubmitting(false);
+    }
+  };
+
+  const handleQuickTransition = async (
+    booking: Booking,
+    nextStatus: CanonicalBookingStatus,
+    options?: { etaNote?: string; note?: string; cancelReason?: string }
+  ) => {
+    setBusyId(booking.id);
+    try {
+      await onTransitionStatus(booking, nextStatus, options);
+      setConfirmCancelId(null);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  // Weekly schedule toggle
+  const toggleScheduleSlot = (day: string, slot: string) => {
+    const currentStatus = schedule[day]?.[slot] || 'home';
+    const nextStatus: ScheduleStatus =
+      currentStatus === 'home'
+        ? 'away'
+        : currentStatus === 'away'
+          ? 'unavailable'
+          : 'home';
+    onScheduleChange({
+      ...schedule,
+      [day]: {
+        ...(schedule[day] || {}),
+        [slot]: nextStatus,
+      },
+    });
+  };
+
+  // Daily slot inspector helper
+  const selectedDayOfWeek = useMemo(() => {
+    const [y, m, d] = selectedScheduleDate.split('-').map(Number);
+    return new Date(y, (m || 1) - 1, d || 1).toLocaleDateString('en-US', {
+      weekday: 'long',
+    });
+  }, [selectedScheduleDate]);
+
+  const handleSaveCredentials = (e: React.FormEvent) => {
+    e.preventDefault();
+    setSecFeedback(null);
+    if (secCurrentPass !== currentPassword) {
+      setSecFeedback({ type: 'error', text: 'Current password is incorrect.' });
       return;
     }
-    if (passwordInput.length < 4) {
-      setSettingsMsg({ text: 'Password must be at least 4 characters long.', type: 'error' });
+    if (!secUsername.trim()) {
+      setSecFeedback({ type: 'error', text: 'Username cannot be empty.' });
       return;
     }
-    if (onCredentialsChange) {
-      onCredentialsChange(usernameInput.trim(), passwordInput);
+    const finalPass = secNewPass.trim() ? secNewPass.trim() : currentPassword;
+    if (secNewPass.trim() && secNewPass.trim() !== secConfirmPass.trim()) {
+      setSecFeedback({ type: 'error', text: 'New passwords do not match.' });
+      return;
     }
-    setSettingsMsg({ text: 'Owner credentials updated successfully!', type: 'success' });
-    setTimeout(() => {
-      setSettingsMsg(null);
-    }, 4000);
+    onCredentialsChange(secUsername.trim(), finalPass);
+    setSecCurrentPass('');
+    setSecNewPass('');
+    setSecConfirmPass('');
+    setSecFeedback({ type: 'success', text: 'Owner credentials updated & synced.' });
   };
 
-  const openFeeEditModal = (b: Booking) => {
-    setEditingFeeBooking(b);
-    setEditTravelFee(b.estimatedTravelFee || 25);
-    setEditNotaryFee(b.estimatedNotaryFee || 10);
-  };
-
-  const handleSaveFeeEdit = () => {
-    if (!editingFeeBooking) return;
-    const total = editNotaryFee + editTravelFee;
-    if (onUpdateBookingFee) {
-      onUpdateBookingFee(editingFeeBooking.id, editTravelFee, editNotaryFee, total);
-    }
-    setEditingFeeBooking(null);
-  };
-
-  const openConvertModal = (inq: ContactInquiry) => {
-    setConvertingInquiry(inq);
-    setConvName(inq.name);
-    setConvEmail(inq.email);
-    setConvPhone(inq.phone);
-    setConvServiceId('acknowledgment');
-    setConvQuantity(1);
-    setConvLocationType('home');
-    setConvAddress('Client Specified Address (To Be Confirmed)');
-    setConvDate(new Date().toISOString().split('T')[0]);
-    setConvTimeSlot('10:00 AM');
-    setConvNotaryFee(10);
-    setConvTravelFee(25);
-    setConvNotes(inq.message || '');
-  };
-
-  const handleConfirmConvertInquiry = () => {
-    if (!convertingInquiry) return;
-    const newBooking: Booking = {
-      id: `NEZ-${Math.floor(100000 + Math.random() * 900000)}`,
-      clientName: convName,
-      clientEmail: convEmail,
-      clientPhone: convPhone,
-      serviceId: convServiceId,
-      quantity: convQuantity,
-      locationType: convLocationType,
-      customAddress: convAddress,
-      distanceBracketId: 'under_10',
-      date: convDate,
-      timeSlot: convTimeSlot,
-      additionalNotes: convNotes,
-      estimatedNotaryFee: convNotaryFee,
-      estimatedTravelFee: convTravelFee,
-      estimatedTotal: convNotaryFee + convTravelFee,
-      status: 'confirmed',
-      createdAt: new Date().toISOString()
-    };
-
-    if (onConvertInquiryToBooking) {
-      onConvertInquiryToBooking(newBooking, convertingInquiry.id);
-    }
-    setConvertingInquiry(null);
-    setActiveTab('bookings');
-  };
-
-  // Stats Calculations
-  const confirmedBookings = bookings.filter(b => b.status === 'confirmed');
-  const completedBookings = bookings.filter(b => b.status === 'completed');
-  
-  const totalRevenue = bookings
-    .filter(b => b.status === 'confirmed' || b.status === 'completed')
-    .reduce((sum, b) => sum + b.estimatedTotal, 0);
-
-  const notaryFeesTotal = bookings
-    .filter(b => b.status === 'confirmed' || b.status === 'completed')
-    .reduce((sum, b) => sum + b.estimatedNotaryFee, 0);
-
-  const travelFeesTotal = bookings
-    .filter(b => b.status === 'confirmed' || b.status === 'completed')
-    .reduce((sum, b) => sum + b.estimatedTravelFee, 0);
-
-  // Filters bookings
-  const filteredBookings = bookings.filter(b => {
-    const matchesSearch = 
-      b.clientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      b.clientEmail.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      b.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      b.customAddress.toLowerCase().includes(searchTerm.toLowerCase());
-      
-    const matchesStatus = statusFilter === 'all' ? true : b.status === statusFilter;
-    
-    return matchesSearch && matchesStatus;
-  });
-
-  // Count services
-  const getServiceCount = (serviceId: string) => {
-    return bookings.filter(b => b.serviceId === serviceId).length;
-  };
+  const tabs: Array<{
+    id: OwnerTab;
+    label: string;
+    shortLabel: string;
+    icon: React.ReactNode;
+    badge?: number;
+    badgeTone?: 'gold' | 'red';
+  }> = [
+    {
+      id: 'queue',
+      label: 'Update Queue',
+      shortLabel: 'Queue',
+      icon: <Zap className="w-4 h-4" />,
+      badge: queueBookings.length,
+      badgeTone: 'gold',
+    },
+    {
+      id: 'pending',
+      label: 'Pending & Quotes',
+      shortLabel: 'Pending',
+      icon: <Inbox className="w-4 h-4" />,
+      badge: pendingBookings.length + inquiries.length,
+      badgeTone: pendingBookings.length + inquiries.length > 0 ? 'red' : 'gold',
+    },
+    {
+      id: 'messages',
+      label: 'Messages',
+      shortLabel: 'Chat',
+      icon: <MessageSquare className="w-4 h-4" />,
+      badge: totalUnreadMessages,
+      badgeTone: totalUnreadMessages > 0 ? 'red' : 'gold',
+    },
+    {
+      id: 'schedule',
+      label: 'Schedule & Slots',
+      shortLabel: 'Schedule',
+      icon: <CalendarClock className="w-4 h-4" />,
+    },
+    {
+      id: 'completed',
+      label: 'Completed & Audit',
+      shortLabel: 'Audit',
+      icon: <Receipt className="w-4 h-4" />,
+      badge: bookings.filter((b) => normalizeBookingStatus(b.status) === 'completed').length,
+      badgeTone: 'gold',
+    },
+  ];
 
   return (
-    <section className="bg-[#FAF8F3] text-[#1E242B]">
-      
-      {/* MIDNIGHT NOTARY INK EXECUTIVE HEADER & SCOREBOARD */}
-      <div className="bg-midnight-hero text-[#F7F4EC] py-10 px-4 md:px-8 border-b border-[#C8A45D]/40">
-        <div className="max-w-6xl mx-auto">
-          
-          {/* Sync Status Warning (Only shown if Firestore reports an error) */}
-          {syncError && (
-            <div className="mb-6 p-4 rounded-lg bg-rose-950/50 border border-rose-400/50 text-rose-100 text-xs flex items-center gap-2">
-              <strong>Database Status Warning:</strong> {syncError}
-            </div>
-          )}
-
-          {/* Portal Header Bar */}
-          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-5 pb-7 border-b border-[#C8A45D]/25 mb-8">
-            <div>
-              <div className="flex flex-wrap items-center gap-2 text-[#EAD196] text-xs font-semibold uppercase tracking-[0.16em] mb-1.5">
-                <Shield className="w-3.5 h-3.5 text-[#C8A45D]" />
-                <span>Secure Administrative Area</span>
-                {isSynced && (
-                  <>
-                    <span aria-hidden="true" className="text-[#C8A45D]/50">·</span>
-                    <span className="text-[11px] font-mono text-emerald-300">Live Sync Active</span>
-                  </>
-                )}
+    <div className="min-h-screen bg-background text-text-primary flex flex-col">
+      {/* Top 3D Obsidian & 24k Gold Command Header */}
+      <header className="hero-bg text-on-secondary border-b border-primary/40 sticky top-0 z-30 shadow-xl">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-full bg-gradient-to-br from-[#F2DC9B] via-[#C9A243] to-[#7B5C1B] p-[2px] shadow-lg shrink-0">
+                <div className="w-full h-full rounded-full bg-[#0F131B] flex items-center justify-center font-slab font-bold text-primary-light text-sm tracking-wider">
+                  NE
+                </div>
               </div>
-              <h2 className="heading-gold-foil text-3xl sm:text-4xl font-bold">
-                Georgina's Business Portal
-              </h2>
-              <p className="text-xs sm:text-sm text-[#C6CCD6] mt-1">
-                Manage appointments, 24-hour availability, travel fees, and client inquiries in real time.
-              </p>
-            </div>
-
-            {/* Navigation Tabs & Sign Out */}
-            <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto justify-start lg:justify-end">
-              <div className="flex bg-[#0D121A] p-1 rounded-lg border border-[#C8A45D]/35 overflow-x-auto max-w-full">
-                {[
-                  { id: 'bookings', label: 'Appointments', count: bookings.length },
-                  { id: 'schedule', label: 'Work Schedule', count: null },
-                  { id: 'inquiries', label: 'Inquiries', count: inquiries.length },
-                  { id: 'insights', label: 'Insights', count: null },
-                  { id: 'settings', label: 'Security', count: null }
-                ].map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveTab(tab.id as any)}
-                    className={`px-3.5 py-2 rounded-md text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                      activeTab === tab.id 
-                        ? 'bg-[#C8A45D] text-[#11161F] font-bold shadow-sm' 
-                        : 'text-[#C6CCD6] hover:text-[#F7F4EC]'
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h1 className="font-slab heading-gold-foil text-lg sm:text-xl font-bold tracking-wide">
+                    NotarEez Field Command Center
+                  </h1>
+                  <span
+                    className={`inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
+                      isSynced
+                        ? 'bg-success-surface/90 text-success border-success-border'
+                        : 'bg-warning-surface text-warning border-warning-border'
                     }`}
                   >
-                    {tab.label}
-                    {tab.count !== null && (
-                      <span className={`ml-1.5 font-mono tabular-nums text-[11px] ${
-                        activeTab === tab.id ? 'text-[#11161F]' : 'text-[#EAD196]'
-                      }`}>
-                        ({tab.count})
-                      </span>
-                    )}
-                  </button>
-                ))}
+                    {isSynced ? <Cloud className="w-3 h-3" /> : <CloudOff className="w-3 h-3" />}
+                    {isSynced ? 'Live Sync' : 'Offline Cache'}
+                  </span>
+                </div>
+                <p className="text-[11px] sm:text-xs text-chrome-light">
+                  Georgina Aubain &bull; Mobile Dispatch, Quotes, 2-Way Chat &amp; Resend Audit
+                </p>
               </div>
+            </div>
 
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSecUsername(currentUsername);
+                  setSecFeedback(null);
+                  setShowSecurityModal(true);
+                }}
+                className="btn-enamel-navy px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider text-primary-light inline-flex items-center gap-1.5 cursor-pointer"
+                title="Owner Login Security Settings"
+              >
+                <Key className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Security</span>
+              </button>
               <button
                 type="button"
                 onClick={onSignOut}
-                className="px-4 py-2 rounded-md bg-rose-950/35 border border-rose-400/40 hover:bg-rose-900/50 text-rose-200 text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 min-h-[38px] whitespace-nowrap shrink-0"
+                className="btn-enamel-navy px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider text-chrome-light hover:text-primary-light inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                Sign Out
+                <span>Sign Out</span>
               </button>
             </div>
           </div>
 
-          {/* Analytical Scoreboard */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="card-midnight-gilded p-5">
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-[#C6CCD6] text-[11px] uppercase tracking-wider font-semibold">
-                  Booked Revenue
-                </span>
-                <DollarSign className="w-4 h-4 text-[#C8A45D]" />
-              </div>
-              <span className="text-2xl md:text-3xl font-mono tabular-nums font-bold text-[#F5E2AC] block">
-                ${totalRevenue}.00
-              </span>
-              <span className="text-[11px] text-[#9BA4B2] mt-1 block">
-                Active slots: {confirmedBookings.length + completedBookings.length}
-              </span>
+          {syncError && (
+            <div className="mt-3 px-3.5 py-2 rounded-lg bg-warning-surface text-warning border border-warning-border text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{syncError}</span>
             </div>
+          )}
 
-            <div className="card-midnight-gilded p-5">
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-[#C6CCD6] text-[11px] uppercase tracking-wider font-semibold">
-                  Statutory Notary Fees
-                </span>
-                <Award className="w-4 h-4 text-[#C8A45D]" />
-              </div>
-              <span className="text-2xl md:text-3xl font-mono tabular-nums font-bold text-[#F7F4EC] block">
-                ${notaryFeesTotal}.00
-              </span>
-              <span className="text-[11px] text-[#EAD196]/80 mt-1 block">
-                Florida Chapter 117 rates
-              </span>
-            </div>
+          {/* 5-Tab Command Bar */}
+          <nav
+            aria-label="Owner Command Center Tabs"
+            className="mt-4 flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar"
+          >
+            {tabs.map((t) => {
+              const isActive = activeTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setActiveTab(t.id)}
+                  className={`px-3.5 sm:px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider inline-flex items-center gap-2 transition-all shrink-0 cursor-pointer min-h-[42px] ${
+                    isActive
+                      ? 'btn-enamel-red text-on-primary shadow-md'
+                      : 'bg-[#161C29] text-chrome-light hover:text-primary-light border border-primary/25 hover:border-primary/60'
+                  }`}
+                >
+                  {t.icon}
+                  <span className="hidden sm:inline">{t.label}</span>
+                  <span className="sm:hidden">{t.shortLabel}</span>
+                  {typeof t.badge === 'number' && t.badge > 0 && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-extrabold ${
+                        isActive
+                          ? 'bg-[#0F131B] text-[#F2DC9B]'
+                          : t.badgeTone === 'red'
+                            ? 'bg-[#C62026] text-white'
+                            : 'bg-primary/20 text-primary-light'
+                      }`}
+                    >
+                      {t.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      </header>
+      <div className="chrome-divider" />
 
-            <div className="card-midnight-gilded p-5">
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-[#C6CCD6] text-[11px] uppercase tracking-wider font-semibold">
-                  Mobile Travel Fees
-                </span>
-                <MapPin className="w-4 h-4 text-[#C8A45D]" />
-              </div>
-              <span className="text-2xl md:text-3xl font-mono tabular-nums font-bold text-[#F7F4EC] block">
-                ${travelFeesTotal}.00
-              </span>
-              <span className="text-[11px] text-[#9BA4B2] mt-1 block">
-                Mileage-based &amp; bracketed travel
-              </span>
-            </div>
-
-            <div className="card-midnight-gilded p-5">
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-[#C6CCD6] text-[11px] uppercase tracking-wider font-semibold">
-                  Completion Rate
-                </span>
-                <UserCheck className="w-4 h-4 text-[#C8A45D]" />
-              </div>
-              <span className="text-2xl md:text-3xl font-mono tabular-nums font-bold text-[#F5E2AC] block">
-                {bookings.length > 0 
-                  ? `${Math.round((completedBookings.length / bookings.length) * 100)}%`
-                  : '100%'}
-              </span>
-              <span className="text-[11px] text-[#9BA4B2] mt-1 block">
-                Total bookings: {bookings.length}
-              </span>
-            </div>
+      {/* Quick KPI Strip */}
+      <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div className="card-navy-enamel rounded-xl p-4 text-on-secondary">
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-chrome-light">
+              Active Queue
+            </p>
+            <p className="font-mono text-2xl font-bold text-primary-light mt-1">
+              {queueBookings.length}
+            </p>
+            <p className="text-[11px] text-chrome-light/80 mt-0.5">Locked &amp; in-progress</p>
           </div>
-
+          <div className="card-navy-enamel rounded-xl p-4 text-on-secondary">
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-chrome-light">
+              Pending Pipeline
+            </p>
+            <p className="font-mono text-2xl font-bold text-primary-light mt-1">
+              {pendingBookings.length + inquiries.length}
+            </p>
+            <p className="text-[11px] text-chrome-light/80 mt-0.5">
+              {pendingBookings.length} bookings · {inquiries.length} inquiries
+            </p>
+          </div>
+          <div className="card-navy-enamel rounded-xl p-4 text-on-secondary">
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-chrome-light">
+              Unread Messages
+            </p>
+            <p className="font-mono text-2xl font-bold text-primary-light mt-1">
+              {totalUnreadMessages}
+            </p>
+            <p className="text-[11px] text-chrome-light/80 mt-0.5">Real-time 2-way chat</p>
+          </div>
+          <div className="card-navy-enamel rounded-xl p-4 text-on-secondary">
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-chrome-light">
+              Completed Revenue
+            </p>
+            <p className="font-mono text-2xl font-bold text-primary-light mt-1">
+              ${completedRevenue.toFixed(0)}
+            </p>
+            <p className="text-[11px] text-chrome-light/80 mt-0.5">FL receipts dispatched</p>
+          </div>
         </div>
       </div>
 
-      {/* LEGAL VELLUM IVORY PORTAL WORKSPACE */}
-      <div className="max-w-6xl mx-auto py-10 px-4 md:px-8">
-
-        {/* Tab 1: APPOINTMENTS LIST */}
-        {activeTab === 'bookings' && (
-          <div className="space-y-5 animate-fadeIn">
-            
-            {/* Search and Filters toolbar */}
-            <div className="card-notary-gilded p-4 flex flex-col md:flex-row gap-3 justify-between items-stretch md:items-center">
-              <div className="relative flex-1">
-                <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#755928]">
-                  <Search className="w-4 h-4" />
-                </span>
-                <input 
-                  type="text"
-                  placeholder="Search bookings by name, email, street, receipt ID..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="input-vellum w-full pl-10 pr-4 py-2 text-sm min-h-[42px]"
-                />
+      {/* Main Active Tab Body */}
+      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-16 flex-grow">
+        {/* ================================================================
+            TAB 1: UPDATE QUEUE (LIVE DISPATCH)
+           ================================================================ */}
+        {activeTab === 'queue' && (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-slab text-2xl font-bold text-secondary">
+                  Live Dispatch Update Queue
+                </h2>
+                <p className="text-xs sm:text-sm text-text-secondary">
+                  1-tap mobile status progression for confirmed signings. Each tap updates the
+                  client portal in real time and dispatches a branded Resend email.
+                </p>
               </div>
-
-              <div className="flex items-center gap-2 overflow-x-auto">
-                <Filter className="w-4 h-4 text-[#755928] shrink-0" />
-                <div className="flex bg-[#FAF8F3] p-1 rounded-lg border border-[#C8A45D]/35 gap-1">
-                  {(['all', 'confirmed', 'completed', 'cancelled'] as const).map((filter) => (
-                    <button
-                      key={filter}
-                      type="button"
-                      onClick={() => setStatusFilter(filter)}
-                      className={`px-3 py-1.5 rounded-md text-xs font-semibold capitalize transition-all cursor-pointer whitespace-nowrap ${
-                        statusFilter === filter
-                          ? 'bg-[#11161F] text-[#F5E2AC] shadow-sm'
-                          : 'text-[#4A5360] hover:text-[#11161F]'
-                      }`}
-                    >
-                      {filter}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Bookings items list */}
-            {filteredBookings.length === 0 ? (
-              <div className="card-notary-gilded p-14 text-center space-y-3">
-                <p className="text-sm text-[#5C6470] italic">No bookings found matching your active criteria.</p>
+              {pendingBookings.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => { setSearchTerm(''); setStatusFilter('all'); }}
-                  className="btn-gilded-gold px-5 py-2 text-xs uppercase"
+                  onClick={() => setActiveTab('pending')}
+                  className="btn-enamel-navy px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider text-primary-light inline-flex items-center gap-2 cursor-pointer"
                 >
-                  Clear All Filters
+                  <Inbox className="w-4 h-4" />
+                  <span>{pendingBookings.length} Pending Review</span>
                 </button>
+              )}
+            </div>
+
+            {queueBookings.length === 0 ? (
+              <div className="card-chrome-enamel rounded-2xl p-10 text-center space-y-3">
+                <div className="w-14 h-14 rounded-2xl bg-secondary border border-primary/50 text-primary-light flex items-center justify-center mx-auto">
+                  <Car className="w-7 h-7" />
+                </div>
+                <h3 className="font-slab text-xl font-bold text-secondary">
+                  No Active Signings in Queue
+                </h3>
+                <p className="text-sm text-text-secondary max-w-md mx-auto">
+                  Once a client approves a quote or you tap <strong>Force Confirm &amp; Lock Slot</strong>{' '}
+                  in Pending &amp; Quotes, the signing moves here for live in-car dispatch.
+                </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                {filteredBookings.map((b) => {
-                  const srv = NOTARY_SERVICES.find(s => s.id === b.serviceId) || NOTARY_SERVICES[0];
-                  
-                  return (
-                    <div 
-                      key={b.id} 
-                      className={`card-notary-gilded p-6 transition-all ${
-                        b.status === 'cancelled' ? 'opacity-70' : ''
-                      }`}
-                    >
-                      {/* Ticket header info */}
-                      <div className="flex justify-between items-start border-b border-[#C8A45D]/25 pb-3.5 mb-4 gap-3">
-                        <div>
-                          <div className="flex items-center gap-2 text-xs font-mono tabular-nums font-bold text-[#755928]">
-                            <span>{b.id}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className={`uppercase tracking-wider ${
-                              b.status === 'completed'
-                                ? 'text-emerald-700'
-                                : b.status === 'cancelled'
-                                  ? 'text-rose-700'
-                                  : 'text-[#6E521F]'
-                            }`}>
-                              {b.status}
-                            </span>
-                          </div>
-                          <h4 className="font-display font-bold text-[#11161F] text-lg mt-0.5">
-                            {b.clientName}
-                          </h4>
-                        </div>
-                        
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (window.confirm(`Are you sure you want to permanently delete appointment ${b.id} for ${b.clientName}?`)) {
-                              onDeleteBooking(b.id);
-                            }
-                          }}
-                          className="p-2 rounded-md bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer shrink-0"
-                          title="Delete appointment"
-                          aria-label={`Delete appointment ${b.id}`}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {queueBookings.map((booking) => {
+                  const status = normalizeBookingStatus(booking.status);
+                  const srv = NOTARY_SERVICES.find((s) => s.id === booking.serviceId);
+                  const isToday = booking.date === todayIso;
+                  const etaValue = etaDrafts[booking.id] ?? booking.etaNote ?? '';
+                  const isBusy = busyId === booking.id;
+                  const unread = booking.unreadByOwnerCount || 0;
+                  const mapsHref = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                    booking.customAddress || ''
+                  )}`;
 
-                      {/* Content Details */}
-                      <div className="space-y-2.5 text-xs sm:text-sm text-[#3A424E] mb-5">
-                        <div className="flex items-center gap-2.5">
-                          <Calendar className="w-4 h-4 text-[#8E6B2A] shrink-0" />
-                          <span>
-                            {new Date(b.date + 'T00:00:00').toLocaleDateString('default', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} at{' '}
-                            <span className="text-[#6E521F] font-mono font-bold">{b.timeSlot}</span>
+                  return (
+                    <article
+                      key={booking.id}
+                      className={`${
+                        isToday || status === 'en_route' || status === 'arrived'
+                          ? 'card-chrome-enamel-featured'
+                          : 'card-chrome-enamel'
+                      } rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-4`}
+                    >
+                      <div className="space-y-4">
+                        {/* Header row */}
+                        <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-border/70">
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-mono text-xs font-bold text-primary">
+                                #{booking.id}
+                              </span>
+                              {isToday && (
+                                <span className="px-2 py-0.5 rounded-full bg-primary text-on-primary text-[10px] font-extrabold uppercase tracking-wider">
+                                  Today
+                                </span>
+                              )}
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-success">
+                                <Lock className="w-3 h-3" /> Slot Locked
+                              </span>
+                            </div>
+                            <h3 className="font-slab text-xl font-bold text-secondary mt-1">
+                              {booking.clientName}
+                            </h3>
+                            <p className="text-xs text-text-secondary">
+                              {srv?.name || 'Notarial Act'} &times; {booking.quantity} &bull;{' '}
+                              <span className="font-mono font-bold text-secondary">
+                                ${booking.estimatedTotal.toFixed(2)}
+                              </span>{' '}
+                              <span className="text-[11px]">
+                                (${booking.estimatedNotaryFee} stat + ${booking.estimatedTravelFee} travel)
+                              </span>
+                            </p>
+                          </div>
+                          <span
+                            className={`px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider border ${getStatusPillClasses(
+                              status
+                            )}`}
+                          >
+                            {STATUS_META[status].shortLabel}
                           </span>
                         </div>
-                        <div className="flex items-center gap-2.5">
-                          <MapPin className="w-4 h-4 text-[#8E6B2A] shrink-0" />
-                          <span className="truncate" title={b.customAddress}>{b.customAddress}</span>
-                        </div>
-                        <div className="flex items-center gap-2.5">
-                          <Phone className="w-4 h-4 text-[#8E6B2A] shrink-0" />
-                          <span className="font-mono tabular-nums">{b.clientPhone}</span>
-                        </div>
-                        <div className="flex items-center gap-2.5">
-                          <Mail className="w-4 h-4 text-[#8E6B2A] shrink-0" />
-                          <span className="truncate">{b.clientEmail}</span>
-                        </div>
-                        <div className="flex items-start gap-2.5">
-                          <Clock className="w-4 h-4 text-[#8E6B2A] shrink-0 mt-0.5" />
-                          <div>
-                            <span className="font-semibold text-[#11161F]">{srv.name} (x{b.quantity})</span>
-                            <p className="text-xs text-[#5C6470] font-mono tabular-nums mt-0.5">
-                              Notary: ${b.estimatedNotaryFee} · Travel: ${b.estimatedTravelFee}
+
+                        {/* Time & Address */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                          <div className="p-3 rounded-xl bg-surface-muted/90 border border-border/60">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-text-secondary flex items-center gap-1">
+                              <Clock className="w-3.5 h-3.5 text-primary" /> Scheduled Window
+                            </span>
+                            <p className="font-bold text-secondary mt-1">
+                              {booking.date} &bull;{' '}
+                              <span className="font-mono text-primary">{booking.timeSlot}</span>
+                            </p>
+                          </div>
+                          <div className="p-3 rounded-xl bg-surface-muted/90 border border-border/60">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-text-secondary flex items-center gap-1">
+                              <MapPin className="w-3.5 h-3.5 text-primary" /> Location
+                            </span>
+                            <p className="font-semibold text-secondary mt-1 break-words">
+                              {booking.customAddress}
                             </p>
                           </div>
                         </div>
 
-                        {b.additionalNotes && (
-                          <div className="p-3 bg-[#FAF8F3] rounded-lg text-xs text-[#3A424E] border border-[#C8A45D]/30 mt-2">
-                            <span className="text-[#755928] font-bold uppercase tracking-wider mr-1">Client Note:</span>
-                            "{b.additionalNotes}"
+                        {booking.additionalNotes && (
+                          <p className="text-xs text-text-secondary bg-surface-muted/60 rounded-lg px-3 py-2 border border-border/50">
+                            <strong className="text-secondary">Notes:</strong>{' '}
+                            {booking.additionalNotes}
+                          </p>
+                        )}
+
+                        {status === 'en_route' && booking.etaNote && (
+                          <div className="px-3.5 py-2 rounded-xl bg-info-surface border border-info-border text-info text-xs font-semibold flex items-center gap-2">
+                            <Car className="w-4 h-4 shrink-0" />
+                            <span>Live ETA sent to client: "{booking.etaNote}"</span>
+                          </div>
+                        )}
+
+                        {/* Quick ETA composer when accepted or en_route */}
+                        {(status === 'accepted' || status === 'en_route') && (
+                          <div className="p-3.5 rounded-xl bg-[#0F131B] border border-primary/40 space-y-2.5">
+                            <label className="block text-[10px] font-bold uppercase tracking-widest text-primary-light">
+                              Optional Quick ETA / Dispatch Note (Included in En Route Email)
+                            </label>
+                            <div className="flex flex-wrap gap-1.5">
+                              {ETA_PRESETS.map((preset) => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() =>
+                                    setEtaDrafts((prev) => ({ ...prev, [booking.id]: preset }))
+                                  }
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                                    etaValue === preset
+                                      ? 'bg-primary text-on-primary border-primary'
+                                      : 'bg-[#182030] text-chrome-light border-primary/30 hover:border-primary'
+                                  }`}
+                                >
+                                  {preset}
+                                </button>
+                              ))}
+                            </div>
+                            <input
+                              type="text"
+                              value={etaValue}
+                              onChange={(e) =>
+                                setEtaDrafts((prev) => ({
+                                  ...prev,
+                                  [booking.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="Custom ETA note (e.g. 12 mins away, silver SUV)"
+                              className="w-full px-3 py-2 rounded-lg bg-[#161D2B] text-white placeholder:text-chrome-light/50 text-xs border border-primary/30 focus:outline-none focus:border-primary"
+                            />
                           </div>
                         )}
                       </div>
 
-                      {/* Footer Cost and Actions */}
-                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 pt-4 border-t border-[#C8A45D]/25">
-                        <div className="flex items-center gap-3">
-                          <div>
-                            <span className="text-[11px] text-[#5C6470] block uppercase tracking-wider font-semibold">
-                              Estimated Revenue
-                            </span>
-                            <span className="font-mono tabular-nums font-bold text-lg text-[#6E521F]">
-                              ${b.estimatedTotal}.00
-                            </span>
-                          </div>
+                      {/* 1-Thumb Primary Dispatch Progression Controls */}
+                      <div className="space-y-2.5 pt-2">
+                        {status === 'accepted' && (
                           <button
                             type="button"
-                            onClick={() => openFeeEditModal(b)}
-                            className="px-3 py-1.5 bg-[#FAF4E6] hover:bg-[#F2E6C8] border border-[#C8A45D]/60 rounded-md text-xs text-[#6E521F] font-semibold transition flex items-center gap-1 cursor-pointer min-h-[36px]"
-                            title="Edit Travel & Notary Fee"
+                            disabled={isBusy}
+                            onClick={() =>
+                              handleQuickTransition(booking, 'en_route', {
+                                etaNote: etaValue.trim() || 'On the way now — see you shortly!',
+                                note: etaValue.trim() || undefined,
+                              })
+                            }
+                            className="btn-enamel-red w-full py-3.5 px-4 rounded-xl text-xs sm:text-sm font-bold uppercase tracking-[0.12em] inline-flex items-center justify-center gap-2 min-h-[50px] cursor-pointer disabled:opacity-60"
                           >
-                            <DollarSign className="w-3.5 h-3.5" /> Edit Fee
+                            <Car className="w-4 h-4" />
+                            <span>
+                              {isBusy ? 'Updating...' : 'Mark En Route & Email Client'}
+                            </span>
+                          </button>
+                        )}
+
+                        {status === 'en_route' && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleQuickTransition(booking, 'arrived')}
+                            className="btn-enamel-red w-full py-3.5 px-4 rounded-xl text-xs sm:text-sm font-bold uppercase tracking-[0.12em] inline-flex items-center justify-center gap-2 min-h-[50px] cursor-pointer disabled:opacity-60"
+                          >
+                            <MapPin className="w-4 h-4" />
+                            <span>
+                              {isBusy ? 'Updating...' : 'Mark Arrived on Location'}
+                            </span>
+                          </button>
+                        )}
+
+                        {status === 'arrived' && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleQuickTransition(booking, 'completed')}
+                            className="btn-enamel-red w-full py-3.5 px-4 rounded-xl text-xs sm:text-sm font-bold uppercase tracking-[0.12em] inline-flex items-center justify-center gap-2 min-h-[50px] cursor-pointer disabled:opacity-60"
+                          >
+                            <FileCheck className="w-4 h-4" />
+                            <span>
+                              {isBusy
+                                ? 'Sending Receipt...'
+                                : 'Complete & Send Official FL Receipt'}
+                            </span>
+                          </button>
+                        )}
+
+                        {/* Quick Utility Strip (Call, Navigate, Chat, Edit, Cancel) */}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          <a
+                            href={`tel:${booking.clientPhone.replace(/\D/g, '')}`}
+                            className="btn-enamel-navy py-2.5 px-3 rounded-xl text-[11px] font-bold uppercase tracking-wider text-primary-light inline-flex items-center justify-center gap-1.5 min-h-[42px]"
+                          >
+                            <Phone className="w-3.5 h-3.5" /> Call
+                          </a>
+                          <a
+                            href={mapsHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn-enamel-navy py-2.5 px-3 rounded-xl text-[11px] font-bold uppercase tracking-wider text-primary-light inline-flex items-center justify-center gap-1.5 min-h-[42px]"
+                          >
+                            <Navigation className="w-3.5 h-3.5" /> Maps
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => setChatDrawerBookingId(booking.id)}
+                            className="btn-enamel-navy py-2.5 px-3 rounded-xl text-[11px] font-bold uppercase tracking-wider text-primary-light inline-flex items-center justify-center gap-1.5 min-h-[42px] cursor-pointer relative"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            <span>Chat</span>
+                            {unread > 0 && (
+                              <span className="px-1.5 py-0.2 rounded-full bg-[#C62026] text-white text-[10px] font-mono font-bold">
+                                {unread}
+                              </span>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditQuoteForBooking(booking)}
+                            className="btn-enamel-navy py-2.5 px-3 rounded-xl text-[11px] font-bold uppercase tracking-wider text-chrome-light hover:text-primary-light inline-flex items-center justify-center gap-1.5 min-h-[42px] cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" /> Quote
                           </button>
                         </div>
 
-                        {/* Quick action triggers */}
-                        <div className="flex gap-2 self-end sm:self-auto">
-                          {b.status === 'confirmed' && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => onStatusChange(b.id, 'completed')}
-                                className="px-3 py-1.5 rounded-md bg-emerald-50 text-emerald-800 hover:bg-emerald-100 text-xs font-semibold transition flex items-center gap-1 border border-emerald-300 cursor-pointer min-h-[36px]"
-                                title="Mark notarization completed"
-                              >
-                                <CheckCircle className="w-3.5 h-3.5" /> Done
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onStatusChange(b.id, 'cancelled')}
-                                className="px-3 py-1.5 rounded-md bg-rose-50 text-rose-800 hover:bg-rose-100 text-xs font-semibold transition flex items-center gap-1 border border-rose-300 cursor-pointer min-h-[36px]"
-                                title="Cancel appointment"
-                              >
-                                <XCircle className="w-3.5 h-3.5" /> Cancel
-                              </button>
-                            </>
-                          )}
-                          {b.status === 'cancelled' && (
-                            <button
-                              type="button"
-                              onClick={() => onDeleteBooking(b.id)}
-                              className="px-3 py-1.5 rounded-md bg-gray-100 text-gray-700 hover:bg-gray-200 border border-gray-300 text-xs font-semibold transition cursor-pointer min-h-[36px]"
-                            >
-                              Archive
-                            </button>
-                          )}
-                          {b.status === 'completed' && (
-                            <span className="text-xs text-emerald-700 flex items-center gap-1 font-semibold">
-                              <CheckCircle className="w-3.5 h-3.5" /> Completed
+                        {/* Inline Cancel & Free Slot Confirmation */}
+                        {confirmCancelId === booking.id ? (
+                          <div className="p-3 rounded-xl bg-error-surface border border-error-border flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-error">
+                              Cancel &amp; unlock {booking.timeSlot}?
                             </span>
-                          )}
-                        </div>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setConfirmCancelId(null)}
+                                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-secondary border border-border cursor-pointer"
+                              >
+                                Keep
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  handleQuickTransition(booking, 'cancelled', {
+                                    cancelReason: 'Cancelled by Notary Dispatch',
+                                  })
+                                }
+                                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-error text-white cursor-pointer"
+                              >
+                                Confirm Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmCancelId(booking.id)}
+                            className="w-full py-2 text-[11px] font-bold uppercase tracking-wider text-text-secondary hover:text-error transition-colors cursor-pointer"
+                          >
+                            Cancel Appointment &amp; Free Slot
+                          </button>
+                        )}
                       </div>
-
-                    </div>
+                    </article>
                   );
                 })}
               </div>
             )}
-
           </div>
         )}
 
-        {/* Tab 2: WORK SCHEDULE */}
-        {activeTab === 'schedule' && (
-          <div className="space-y-6 animate-fadeIn">
-            <div className="card-notary-gilded p-6 sm:p-8">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-[#C8A45D]/25 mb-6">
-                <div>
-                  <h3 className="font-display text-xl font-bold text-[#11161F] flex items-center gap-2">
-                    <Sliders className="w-5 h-5 text-[#8E6B2A]" />
-                    24-Hour Availability & Inquiry Router
-                  </h3>
-                  <p className="text-xs sm:text-sm text-[#4A5360] mt-1">
-                    Set each hour to <strong className="text-emerald-800">Home</strong> (instant booking during typical hours), <strong className="text-[#755928]">Away</strong> (inquiry only), or <strong className="text-rose-800">Block</strong> (unavailable).
+        {/* ================================================================
+            TAB 2: PENDING INQUIRIES & QUOTES
+           ================================================================ */}
+        {activeTab === 'pending' && (
+          <div className="space-y-8">
+            {/* Sub-section A: Unconfirmed Bookings & Sent Quotes */}
+            <div className="space-y-4">
+              <div>
+                <h2 className="font-slab text-2xl font-bold text-secondary">
+                  Pending Bookings &amp; Travel Quotes
+                </h2>
+                <p className="text-xs sm:text-sm text-text-secondary">
+                  Review new client bookings, send an updated travel/act quote for approval, or
+                  use <strong>Owner Override</strong> to immediately confirm and lock the hourly slot.
+                </p>
+              </div>
+
+              {pendingBookings.length === 0 ? (
+                <div className="card-chrome-enamel rounded-2xl p-8 text-center">
+                  <p className="text-sm text-text-secondary">
+                    No unconfirmed bookings waiting right now.
                   </p>
                 </div>
-                
-                {/* Bulk Actions */}
-                <div className="flex flex-wrap gap-2">
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                  {pendingBookings.map((booking) => {
+                    const status = normalizeBookingStatus(booking.status);
+                    const srv = NOTARY_SERVICES.find((s) => s.id === booking.serviceId);
+                    const isBusy = busyId === booking.id;
+                    const unread = booking.unreadByOwnerCount || 0;
+
+                    return (
+                      <article
+                        key={booking.id}
+                        className="card-chrome-enamel-featured rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-4"
+                      >
+                        <div className="space-y-3.5">
+                          <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-border/70">
+                            <div>
+                              <span className="font-mono text-xs font-bold text-primary">
+                                #{booking.id}
+                              </span>
+                              <h3 className="font-slab text-lg font-bold text-secondary mt-0.5">
+                                {booking.clientName}
+                              </h3>
+                              <p className="text-xs text-text-secondary">
+                                {booking.clientPhone} &bull; {booking.clientEmail}
+                              </p>
+                            </div>
+                            <span
+                              className={`px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider border ${getStatusPillClasses(
+                                status
+                              )}`}
+                            >
+                              {STATUS_META[status].shortLabel}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2.5 text-xs">
+                            <div className="p-3 rounded-xl bg-surface-muted/80 border border-border/60">
+                              <span className="text-[10px] font-bold uppercase text-text-secondary">
+                                Requested Slot
+                              </span>
+                              <p className="font-bold text-secondary mt-0.5">
+                                {booking.date} &bull;{' '}
+                                <span className="font-mono text-primary">{booking.timeSlot}</span>
+                              </p>
+                            </div>
+                            <div className="p-3 rounded-xl bg-surface-muted/80 border border-border/60">
+                              <span className="text-[10px] font-bold uppercase text-text-secondary">
+                                Current Quote
+                              </span>
+                              <p className="font-mono font-bold text-secondary mt-0.5">
+                                ${booking.estimatedTotal.toFixed(2)}{' '}
+                                <span className="font-sans font-normal text-[11px] text-text-secondary">
+                                  (${booking.estimatedNotaryFee} + ${booking.estimatedTravelFee})
+                                </span>
+                              </p>
+                            </div>
+                          </div>
+
+                          <p className="text-xs text-secondary">
+                            <strong>Service:</strong> {srv?.name || booking.serviceId} &times;{' '}
+                            {booking.quantity}
+                            <br />
+                            <strong>Address:</strong> {booking.customAddress}
+                          </p>
+
+                          {booking.additionalNotes && (
+                            <p className="text-xs text-text-secondary bg-surface-muted/60 rounded-lg px-3 py-2 border border-border/50">
+                              <strong className="text-secondary">Client Notes:</strong>{' '}
+                              {booking.additionalNotes}
+                            </p>
+                          )}
+
+                          {status === 'quote_sent' && booking.pendingQuote && (
+                            <div className="p-3 rounded-xl bg-[#0F131B] border border-primary/50 text-xs text-chrome-light">
+                              <span className="text-primary-light font-bold uppercase tracking-wider text-[10px] block">
+                                Quote Sent — Awaiting Client Approval
+                              </span>
+                              Sent {formatShortTimestamp(booking.pendingQuote.sentAt)} for{' '}
+                              <strong className="text-white">
+                                ${booking.pendingQuote.total.toFixed(2)}
+                              </strong>
+                              {booking.pendingQuote.note && ` — "${booking.pendingQuote.note}"`}
+                            </div>
+                          )}
+
+                          {booking.pendingQuote?.status === 'declined' && (
+                            <div className="p-3 rounded-xl bg-warning-surface border border-warning-border text-warning text-xs font-semibold">
+                              Client declined the previous quote update. Adjust fees or chat below.
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Actions */}
+                        <div className="space-y-2 pt-2">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => openEditQuoteForBooking(booking)}
+                              className="btn-enamel-navy py-3 px-3.5 rounded-xl text-xs font-bold uppercase tracking-wider text-primary-light inline-flex items-center justify-center gap-1.5 min-h-[46px] cursor-pointer"
+                            >
+                              <DollarSign className="w-4 h-4" />
+                              <span>Convert / Edit Quote</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                handleQuickTransition(booking, 'accepted', {
+                                  note: 'Owner Override: Confirmed & Slot Locked',
+                                })
+                              }
+                              className="btn-enamel-red py-3 px-3.5 rounded-xl text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 min-h-[46px] cursor-pointer disabled:opacity-60"
+                            >
+                              <ShieldCheck className="w-4 h-4" />
+                              <span>
+                                {isBusy ? 'Locking...' : 'Force Confirm & Lock Slot'}
+                              </span>
+                            </button>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setChatDrawerBookingId(booking.id)}
+                              className="text-xs font-bold text-primary hover:underline inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <MessageSquare className="w-3.5 h-3.5" />
+                              <span>Open 2-Way Chat</span>
+                              {unread > 0 && (
+                                <span className="px-1.5 py-0.5 rounded-full bg-[#C62026] text-white text-[10px] font-mono">
+                                  {unread}
+                                </span>
+                              )}
+                            </button>
+
+                            {confirmCancelId === booking.id ? (
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmCancelId(null)}
+                                  className="text-xs text-text-secondary hover:text-secondary cursor-pointer"
+                                >
+                                  Keep
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleQuickTransition(booking, 'cancelled', {
+                                      cancelReason: 'Declined / cancelled by Notary Dispatch',
+                                    })
+                                  }
+                                  className="text-xs font-bold text-error cursor-pointer"
+                                >
+                                  Confirm Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmCancelId(booking.id)}
+                                className="text-xs font-semibold text-text-secondary hover:text-error cursor-pointer"
+                              >
+                                Cancel Request
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Sub-section B: Contact & After-Hours Inquiries */}
+            <div className="space-y-4">
+              <div>
+                <h3 className="font-slab text-xl font-bold text-secondary">
+                  Contact &amp; Custom Out-of-Zone Inquiries ({inquiries.length})
+                </h3>
+                <p className="text-xs text-text-secondary">
+                  Convert any inquiry into a formal quote or force-confirm directly onto your
+                  schedule.
+                </p>
+              </div>
+
+              {inquiries.length === 0 ? (
+                <div className="card-chrome-enamel rounded-2xl p-8 text-center">
+                  <p className="text-sm text-text-secondary">No open contact inquiries.</p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                  {inquiries.map((inq) => (
+                    <article
+                      key={inq.id}
+                      className="card-chrome-enamel rounded-2xl p-5 flex flex-col justify-between gap-4"
+                    >
+                      <div className="space-y-2.5">
+                        <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-border/60">
+                          <div>
+                            <span className="font-mono text-xs font-bold text-primary">
+                              {inq.id}
+                            </span>
+                            <h4 className="font-slab text-lg font-bold text-secondary">
+                              {inq.name}
+                            </h4>
+                            <p className="text-xs text-text-secondary">
+                              {inq.phone} &bull; {inq.email}
+                            </p>
+                          </div>
+                          <span className="text-[11px] text-text-secondary">
+                            {formatShortTimestamp(inq.createdAt)}
+                          </span>
+                        </div>
+                        <p className="text-xs sm:text-sm text-secondary whitespace-pre-line leading-relaxed bg-surface-muted/70 p-3.5 rounded-xl border border-border/50">
+                          {inq.message}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => openConvertForInquiry(inq)}
+                          className="btn-enamel-red px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer min-h-[42px]"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>Convert to Quote / Force Confirm</span>
+                        </button>
+
+                        {confirmDeleteInquiryId === inq.id ? (
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteInquiryId(null)}
+                              className="text-xs text-text-secondary cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onDeleteInquiry(inq.id);
+                                setConfirmDeleteInquiryId(null);
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-error text-white text-xs font-bold cursor-pointer"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteInquiryId(inq.id)}
+                            className="p-2 rounded-lg text-text-secondary hover:text-error hover:bg-error-surface transition-colors cursor-pointer"
+                            aria-label="Delete inquiry"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ================================================================
+            TAB 3: MESSAGES (2-WAY CHAT INBOX)
+           ================================================================ */}
+        {activeTab === 'messages' && (
+          <div className="space-y-4">
+            <div>
+              <h2 className="font-slab text-2xl font-bold text-secondary">
+                2-Way Client Messages Inbox
+              </h2>
+              <p className="text-xs sm:text-sm text-text-secondary">
+                Real-time Firestore messaging synced with every client's My Appointments portal,
+                with automatic Resend email alerts (30-second anti-spam cooldown).
+              </p>
+            </div>
+
+            {chatThreads.length === 0 ? (
+              <div className="card-chrome-enamel rounded-2xl p-10 text-center">
+                <MessageSquare className="w-10 h-10 text-primary/50 mx-auto mb-2" />
+                <p className="text-sm text-text-secondary">
+                  No booking threads yet. Client chat threads appear automatically as soon as a
+                  booking is created.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                {/* Thread list */}
+                <div className="lg:col-span-4 space-y-2 max-h-[600px] overflow-y-auto pr-1">
+                  {chatThreads.map((b) => {
+                    const isSelected = activeThreadBooking?.id === b.id;
+                    const unread = b.unreadByOwnerCount || 0;
+                    const status = normalizeBookingStatus(b.status);
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => setSelectedThreadId(b.id)}
+                        className={`w-full text-left p-4 rounded-xl border transition-all cursor-pointer ${
+                          isSelected
+                            ? 'card-navy-enamel text-on-secondary border-primary shadow-md'
+                            : 'card-chrome-enamel text-text-primary hover:border-primary/70'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`font-slab font-bold text-sm truncate ${
+                                  isSelected ? 'text-primary-light' : 'text-secondary'
+                                }`}
+                              >
+                                {b.clientName}
+                              </span>
+                              {unread > 0 && (
+                                <span className="px-1.5 py-0.5 rounded-full bg-[#C62026] text-white text-[10px] font-mono font-bold shrink-0">
+                                  {unread} new
+                                </span>
+                              )}
+                            </div>
+                            <p
+                              className={`text-[11px] font-mono ${
+                                isSelected ? 'text-chrome-light' : 'text-text-secondary'
+                              }`}
+                            >
+                              #{b.id} &bull; {b.date} {b.timeSlot}
+                            </p>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase border shrink-0 ${getStatusPillClasses(
+                              status
+                            )}`}
+                          >
+                            {STATUS_META[status].shortLabel}
+                          </span>
+                        </div>
+                        <p
+                          className={`text-xs mt-2 truncate ${
+                            isSelected ? 'text-chrome-light/90' : 'text-text-secondary'
+                          }`}
+                        >
+                          {b.lastMessagePreview
+                            ? `${b.lastMessageSender === 'owner' ? 'You: ' : ''}${b.lastMessagePreview}`
+                            : 'No messages yet — tap to start conversation'}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Active chat panel */}
+                <div className="lg:col-span-8">
+                  {activeThreadBooking && (
+                    <div className="space-y-3">
+                      <div className="card-chrome-enamel rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <h3 className="font-slab font-bold text-base text-secondary">
+                            {activeThreadBooking.clientName}{' '}
+                            <span className="font-mono text-xs text-primary">
+                              #{activeThreadBooking.id}
+                            </span>
+                          </h3>
+                          <p className="text-xs text-text-secondary">
+                            {activeThreadBooking.date} at {activeThreadBooking.timeSlot} &bull;{' '}
+                            {activeThreadBooking.customAddress}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <a
+                            href={`tel:${activeThreadBooking.clientPhone.replace(/\D/g, '')}`}
+                            className="btn-enamel-navy px-3 py-2 rounded-lg text-xs font-bold text-primary-light inline-flex items-center gap-1.5"
+                          >
+                            <Phone className="w-3.5 h-3.5" /> Call
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => openEditQuoteForBooking(activeThreadBooking)}
+                            className="btn-enamel-navy px-3 py-2 rounded-lg text-xs font-bold text-chrome-light hover:text-primary-light inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" /> Quote
+                          </button>
+                        </div>
+                      </div>
+
+                      <BookingChatPanel
+                        booking={activeThreadBooking}
+                        viewerRole="owner"
+                        senderName="Georgina (NotarEez)"
+                        onSendMessage={onSendChatMessage}
+                        onMarkRead={onMarkChatRead}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================================================================
+            TAB 4: SCHEDULE & SLOT MANAGER
+           ================================================================ */}
+        {activeTab === 'schedule' && (
+          <div className="space-y-8">
+            {/* Section A: Daily Hourly Slot Lock Inspector */}
+            <div className="card-chrome-enamel-featured rounded-2xl p-5 sm:p-6 space-y-5">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border/70 pb-4">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-primary">
+                    Live Hourly Slot Control
+                  </span>
+                  <h2 className="font-slab text-2xl font-bold text-secondary mt-0.5">
+                    Daily Slot Lock &amp; 1-Tap Block Manager
+                  </h2>
+                  <p className="text-xs text-text-secondary mt-1">
+                    Confirmed appointments automatically lock their hourly slot. Tap any open hour
+                    to manually block or unblock availability for a specific date.
+                  </p>
+                </div>
+
+                {/* Date Switcher */}
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => {
-                      const updated = { ...schedule };
-                      ALL_TIME_SLOTS.forEach(slot => {
-                        updated[selectedScheduleDay][slot] = 'home';
-                      });
-                      onScheduleChange(updated);
-                    }}
-                    className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs font-semibold rounded-md transition-colors cursor-pointer"
+                    onClick={() => setSelectedScheduleDate(addDaysIso(selectedScheduleDate, -1))}
+                    className="p-2.5 rounded-xl bg-surface border border-border hover:border-primary cursor-pointer"
+                    aria-label="Previous day"
                   >
-                    All At Home
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <input
+                    type="date"
+                    value={selectedScheduleDate}
+                    onChange={(e) => setSelectedScheduleDate(e.target.value || todayIso)}
+                    className="input-vellum px-3 py-2 text-xs font-mono font-bold min-h-[42px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setSelectedScheduleDate(addDaysIso(selectedScheduleDate, 1))}
+                    className="p-2.5 rounded-xl bg-surface border border-border hover:border-primary cursor-pointer"
+                    aria-label="Next day"
+                  >
+                    <ChevronRight className="w-4 h-4" />
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      const updated = { ...schedule };
-                      ALL_TIME_SLOTS.forEach(slot => {
-                        updated[selectedScheduleDay][slot] = 'away';
-                      });
-                      onScheduleChange(updated);
-                    }}
-                    className="px-3.5 py-2 bg-[#FAF4E6] hover:bg-[#F2E6C8] border border-[#C8A45D]/60 text-[#6E521F] text-xs font-semibold rounded-md transition-colors cursor-pointer"
+                    onClick={() => setSelectedScheduleDate(todayIso)}
+                    className="btn-enamel-navy px-3 py-2.5 rounded-xl text-[11px] font-bold uppercase text-primary-light cursor-pointer"
                   >
-                    All Away
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const updated = { ...schedule };
-                      DAYS_OF_WEEK.forEach(day => {
-                        updated[day] = {};
-                        ALL_TIME_SLOTS.forEach(slot => {
-                          updated[day][slot] = isTypicalWorkingHour(day, slot) ? 'home' : 'away';
-                        });
-                      });
-                      onScheduleChange(updated);
-                    }}
-                    className="px-3.5 py-2 bg-[#11161F] hover:bg-[#1E2738] text-[#F5E2AC] border border-[#C8A45D]/40 text-xs font-semibold rounded-md transition-colors cursor-pointer flex items-center gap-1.5"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5 shrink-0" /> Reset Week
+                    Today
                   </button>
                 </div>
               </div>
 
-              {/* Day of Week Selector Cards */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2 mb-6">
-                {DAYS_OF_WEEK.map((day) => {
-                  const isSelected = selectedScheduleDay === day;
-                  const homeSlotsCount = Object.values(schedule[day] || {}).filter(status => status === 'home').length;
-                  const blockedSlotsCount = Object.values(schedule[day] || {}).filter(status => status === 'unavailable').length;
-                  const awaySlotsCount = ALL_TIME_SLOTS.length - homeSlotsCount - blockedSlotsCount;
-                  
+              <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-surface text-success border border-success-border">
+                  <Lock className="w-3 h-3" /> Locked Confirmed
+                </span>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-warning-surface text-warning border border-warning-border">
+                  <Clock className="w-3 h-3" /> Pending Hold
+                </span>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-error-surface text-error border border-error-border">
+                  <Ban className="w-3 h-3" /> Manually Blocked
+                </span>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-muted text-secondary border border-border">
+                  <Unlock className="w-3 h-3" /> Open ({selectedDayOfWeek})
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
+                {ALL_TIME_SLOTS.map((slot) => {
+                  const lockedBooking = bookings.find(
+                    (b) =>
+                      b.date === selectedScheduleDate &&
+                      b.timeSlot === slot &&
+                      isSlotLockedStatus(b.status)
+                  );
+                  const pendingHold = !lockedBooking
+                    ? bookings.find((b) => {
+                        const s = normalizeBookingStatus(b.status);
+                        return (
+                          b.date === selectedScheduleDate &&
+                          b.timeSlot === slot &&
+                          (s === 'pending_review' || s === 'quote_sent')
+                        );
+                      })
+                    : undefined;
+                  const blockKey = `${selectedScheduleDate}|${slot}`;
+                  const isManuallyBlocked = Boolean(dateSlotBlocks[blockKey]);
+                  const weeklyStatus = schedule[selectedDayOfWeek]?.[slot] || 'home';
+
+                  if (lockedBooking) {
+                    return (
+                      <button
+                        key={slot}
+                        type="button"
+                        onClick={() => setChatDrawerBookingId(lockedBooking.id)}
+                        className="p-3 rounded-xl bg-success-surface border border-success-border text-left flex flex-col justify-between min-h-[82px] cursor-pointer hover:shadow-md transition-all"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-mono text-xs font-bold text-success">{slot}</span>
+                          <Lock className="w-3.5 h-3.5 text-success shrink-0" />
+                        </div>
+                        <div className="mt-1">
+                          <p className="text-[11px] font-bold text-secondary truncate">
+                            {lockedBooking.clientName}
+                          </p>
+                          <p className="text-[10px] font-mono text-success">
+                            #{lockedBooking.id}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  }
+
                   return (
                     <button
-                      key={day}
+                      key={slot}
                       type="button"
-                      onClick={() => setSelectedScheduleDay(day)}
-                      className={`p-3 rounded-lg border text-center transition-all cursor-pointer flex flex-col items-center justify-center min-h-[64px] ${
-                        isSelected 
-                          ? 'bg-[#11161F] border-[#C8A45D] text-[#F5E2AC] shadow-sm' 
-                          : 'bg-[#FAF8F3] border-[#D8CEB8] text-[#3A424E] hover:border-[#A8833E]'
+                      onClick={() => onToggleDateSlotBlock(selectedScheduleDate, slot)}
+                      className={`p-3 rounded-xl border text-left flex flex-col justify-between min-h-[82px] transition-all cursor-pointer ${
+                        isManuallyBlocked
+                          ? 'bg-error-surface border-error-border text-error'
+                          : pendingHold
+                            ? 'bg-warning-surface border-warning-border text-warning'
+                            : weeklyStatus === 'unavailable'
+                              ? 'bg-surface-muted/60 border-border text-text-secondary opacity-70'
+                              : 'bg-surface border-border hover:border-primary text-secondary'
                       }`}
                     >
-                      <span className="text-xs font-display font-bold">{day}</span>
-                      <span className={`text-[10px] mt-1 font-mono tabular-nums ${isSelected ? 'text-[#CFD5DF]' : 'text-[#5C6470]'}`}>
-                        H:{homeSlotsCount} · A:{awaySlotsCount} · B:{blockedSlotsCount}
-                      </span>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-mono text-xs font-bold">{slot}</span>
+                        {isManuallyBlocked ? (
+                          <Ban className="w-3.5 h-3.5 shrink-0" />
+                        ) : pendingHold ? (
+                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <Unlock className="w-3.5 h-3.5 opacity-50 shrink-0" />
+                        )}
+                      </div>
+                      <div className="mt-1">
+                        {isManuallyBlocked ? (
+                          <p className="text-[10px] font-bold uppercase">Blocked · Tap Unblock</p>
+                        ) : pendingHold ? (
+                          <p className="text-[10px] font-bold truncate">
+                            Hold: {pendingHold.clientName}
+                          </p>
+                        ) : (
+                          <p className="text-[10px] text-text-secondary">
+                            {weeklyStatus === 'home'
+                              ? 'Open · Tap Block'
+                              : weeklyStatus === 'away'
+                                ? 'Inquiry · Tap Block'
+                                : 'Weekly Off · Tap Block'}
+                          </p>
+                        )}
+                      </div>
                     </button>
                   );
                 })}
               </div>
+            </div>
 
-              {/* Slot Grid for selected Day */}
-              <div className="space-y-4">
-                <div className="flex items-center justify-between pb-2 border-b border-[#C8A45D]/20">
-                  <h4 className="font-display font-bold text-sm text-[#11161F] flex items-center gap-2">
-                    <span>Manage 24-Hour Slots for {selectedScheduleDay}</span>
-                    <span className="text-xs font-sans font-normal text-[#5C6470]">
-                      ({selectedScheduleDay === 'Saturday' || selectedScheduleDay === 'Sunday' ? 'Weekend' : 'Weekday'})
-                    </span>
-                  </h4>
+            {/* Section B: Weekly Recurring Availability Grid */}
+            <div className="card-chrome-enamel rounded-2xl p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-slab text-xl font-bold text-secondary">
+                    Weekly Recurring Schedule Template
+                  </h3>
+                  <p className="text-xs text-text-secondary">
+                    Tap any cell to cycle: <strong>Online</strong> (standard booking) →{' '}
+                    <strong>Away</strong> (inquiry required) → <strong>Off</strong> (disabled).
+                  </p>
                 </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {ALL_TIME_SLOTS.map((slot) => {
-                    const currentStatus = (schedule[selectedScheduleDay] && schedule[selectedScheduleDay][slot]) || 'home';
-                    const isTypical = isTypicalWorkingHour(selectedScheduleDay, slot);
-                    
-                    return (
-                      <div 
-                        key={slot}
-                        className={`p-3.5 rounded-lg border transition-all flex items-center justify-between gap-2 ${
-                          currentStatus === 'home'
-                            ? 'bg-emerald-50/60 border-emerald-300/80'
-                            : currentStatus === 'away'
-                              ? 'bg-[#FAF4E6] border-[#C8A45D]/50'
-                              : 'bg-rose-50/70 border-rose-300/80'
-                        }`}
-                      >
-                        <div className="space-y-0.5 min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <Clock className={`w-3.5 h-3.5 shrink-0 ${
-                              currentStatus === 'home' ? 'text-emerald-700' :
-                              currentStatus === 'away' ? 'text-[#755928]' : 'text-rose-700'
-                            }`} />
-                            <span className="font-mono tabular-nums font-bold text-xs text-[#11161F]">{slot}</span>
-                          </div>
-                          <span className="text-[10px] text-[#5C6470] font-medium block truncate">
-                            {isTypical ? 'Typical Hours' : 'After-Hours'}
-                          </span>
-                        </div>
-
-                        {/* Interactive Status Segmented Button Group */}
-                        <div className="flex flex-col items-end gap-1 shrink-0">
-                          <div className="flex bg-white p-0.5 rounded-md border border-[#D8CEB8] text-[10px] font-semibold">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const updated = { ...schedule };
-                                if (!updated[selectedScheduleDay]) updated[selectedScheduleDay] = {};
-                                updated[selectedScheduleDay][slot] = 'home';
-                                onScheduleChange(updated);
-                              }}
-                              className={`px-2 py-1 rounded transition-all cursor-pointer ${
-                                currentStatus === 'home'
-                                  ? 'bg-emerald-700 text-white font-bold'
-                                  : 'text-[#4A5360] hover:text-[#11161F]'
-                              }`}
-                            >
-                              Home
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const updated = { ...schedule };
-                                if (!updated[selectedScheduleDay]) updated[selectedScheduleDay] = {};
-                                updated[selectedScheduleDay][slot] = 'away';
-                                onScheduleChange(updated);
-                              }}
-                              className={`px-2 py-1 rounded transition-all cursor-pointer ${
-                                currentStatus === 'away'
-                                  ? 'bg-[#8E6B2A] text-white font-bold'
-                                  : 'text-[#4A5360] hover:text-[#11161F]'
-                              }`}
-                            >
-                              Away
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const updated = { ...schedule };
-                                if (!updated[selectedScheduleDay]) updated[selectedScheduleDay] = {};
-                                updated[selectedScheduleDay][slot] = 'unavailable';
-                                onScheduleChange(updated);
-                              }}
-                              className={`px-2 py-1 rounded transition-all cursor-pointer ${
-                                currentStatus === 'unavailable'
-                                  ? 'bg-rose-700 text-white font-bold'
-                                  : 'text-[#4A5360] hover:text-[#11161F]'
-                              }`}
-                            >
-                              Block
-                            </button>
-                          </div>
-                          
-                          <span className="text-[10px] font-mono text-[#4A5360]">
-                            {currentStatus === 'home' && isTypical
-                              ? 'Instant Book'
-                              : currentStatus === 'unavailable'
-                                ? 'Blocked'
-                                : 'Inquiry Only'}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => onScheduleChange(DEFAULT_WEEKLY_SCHEDULE)}
+                  className="btn-enamel-navy px-3.5 py-2 rounded-xl text-xs font-bold text-primary-light inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Reset Defaults
+                </button>
               </div>
 
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs border-collapse min-w-[680px]">
+                  <thead>
+                    <tr className="bg-[#0F131B] text-primary-light">
+                      <th className="p-2.5 text-left font-mono border border-primary/25">Hour</th>
+                      {DAYS_OF_WEEK.map((day) => (
+                        <th
+                          key={day}
+                          className="p-2.5 text-center font-condensed uppercase tracking-wider border border-primary/25"
+                        >
+                          {day.slice(0, 3)}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ALL_TIME_SLOTS.map((slot) => (
+                      <tr key={slot} className="border-b border-border/50">
+                        <td className="p-2 font-mono font-bold text-secondary bg-surface-muted/60 whitespace-nowrap border-x border-border/50">
+                          {slot}
+                        </td>
+                        {DAYS_OF_WEEK.map((day) => {
+                          const st = schedule[day]?.[slot] || 'home';
+                          return (
+                            <td key={day} className="p-1 text-center border-r border-border/40">
+                              <button
+                                type="button"
+                                onClick={() => toggleScheduleSlot(day, slot)}
+                                className={`w-full py-1.5 rounded-md text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                                  st === 'home'
+                                    ? 'bg-success-surface text-success border border-success-border'
+                                    : st === 'away'
+                                      ? 'bg-warning-surface text-warning border border-warning-border'
+                                      : 'bg-surface-muted text-text-secondary/60 border border-border'
+                                }`}
+                              >
+                                {st === 'home' ? 'Online' : st === 'away' ? 'Away' : 'Off'}
+                              </button>
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         )}
 
-        {/* Tab 3: CONTACT INQUIRIES LOG */}
-        {activeTab === 'inquiries' && (
-          <div className="space-y-4 animate-fadeIn">
-            {inquiries.length === 0 ? (
-              <div className="card-notary-gilded p-14 text-center text-sm text-[#5C6470] italic">
-                No direct contact inquiries have been received yet.
+        {/* ================================================================
+            TAB 5: COMPLETED & AUDIT LOG
+           ================================================================ */}
+        {activeTab === 'completed' && (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-slab text-2xl font-bold text-secondary">
+                  Completed Signings &amp; Resend Audit Log
+                </h2>
+                <p className="text-xs sm:text-sm text-text-secondary">
+                  Itemized Florida statutory vs. mobile travel breakdowns, full status history, and
+                  Resend email delivery IDs.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {(['completed', 'cancelled', 'all'] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setAuditFilter(f)}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider cursor-pointer ${
+                      auditFilter === f
+                        ? 'btn-enamel-red text-on-primary'
+                        : 'card-chrome-enamel text-secondary'
+                    }`}
+                  >
+                    {f === 'all' ? 'All Records' : f}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {completedOrCancelledBookings.length === 0 ? (
+              <div className="card-chrome-enamel rounded-2xl p-10 text-center">
+                <Receipt className="w-10 h-10 text-primary/40 mx-auto mb-2" />
+                <p className="text-sm text-text-secondary">
+                  No bookings match this filter yet.
+                </p>
               </div>
             ) : (
               <div className="space-y-4">
-                {inquiries.map((inq) => (
-                  <div key={inq.id} className="card-notary-gilded p-6">
-                    <div className="flex flex-col sm:flex-row justify-between sm:items-start gap-3 border-b border-[#C8A45D]/25 pb-3.5 mb-3.5">
-                      <div>
-                        <h4 className="font-display font-bold text-[#11161F] text-lg">{inq.name}</h4>
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#4A5360] mt-1">
-                          <a href={`mailto:${inq.email}`} className="flex items-center gap-1.5 hover:text-[#755928] transition-colors">
-                            <Mail className="w-3.5 h-3.5 text-[#8E6B2A]" /> {inq.email}
-                          </a>
-                          <a href={`tel:${inq.phone}`} className="flex items-center gap-1.5 hover:text-[#755928] transition-colors font-mono tabular-nums">
-                            <Phone className="w-3.5 h-3.5 text-[#8E6B2A]" /> {inq.phone}
-                          </a>
+                {completedOrCancelledBookings.map((booking) => {
+                  const status = normalizeBookingStatus(booking.status);
+                  const srv = NOTARY_SERVICES.find((s) => s.id === booking.serviceId);
+                  const isExpanded = Boolean(expandedAuditIds[booking.id]);
+                  const history = booking.statusHistory || [];
+                  const emailLogs = booking.emailLog || [];
+
+                  return (
+                    <article
+                      key={booking.id}
+                      className="card-chrome-enamel rounded-2xl p-5 sm:p-6 space-y-4"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-mono text-xs font-bold text-primary">
+                              #{booking.id}
+                            </span>
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border ${getStatusPillClasses(
+                                status
+                              )}`}
+                            >
+                              {STATUS_META[status].label}
+                            </span>
+                          </div>
+                          <h3 className="font-slab text-lg font-bold text-secondary mt-1">
+                            {booking.clientName} &bull; {booking.date} at {booking.timeSlot}
+                          </h3>
+                          <p className="text-xs text-text-secondary">
+                            {srv?.name || booking.serviceId} &times; {booking.quantity} &bull;{' '}
+                            {booking.customAddress}
+                          </p>
+                        </div>
+
+                        {/* Itemized FL Statutory vs Travel Summary */}
+                        <div className="card-navy-enamel rounded-xl px-4 py-3 text-on-secondary flex items-center gap-4 text-xs">
+                          <div>
+                            <span className="text-[10px] uppercase text-chrome-light block">
+                              FL Statutory
+                            </span>
+                            <span className="font-mono font-bold">
+                              ${booking.estimatedNotaryFee.toFixed(2)}
+                            </span>
+                          </div>
+                          <div className="border-x border-primary/25 px-4">
+                            <span className="text-[10px] uppercase text-chrome-light block">
+                              Mobile Travel
+                            </span>
+                            <span className="font-mono font-bold">
+                              ${booking.estimatedTravelFee.toFixed(2)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] uppercase text-primary-light block font-bold">
+                              Total
+                            </span>
+                            <span className="font-mono font-bold text-base text-primary-light">
+                              ${booking.estimatedTotal.toFixed(2)}
+                            </span>
+                          </div>
                         </div>
                       </div>
-                      <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
-                        <span className="text-xs font-mono tabular-nums text-[#5C6470]">
-                          {new Date(inq.createdAt).toLocaleString()}
-                        </span>
+
+                      {/* Action bar */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60">
                         <button
                           type="button"
-                          onClick={() => {
-                            if (window.confirm(`Are you sure you want to permanently delete this inquiry from ${inq.name}?`)) {
-                              onDeleteInquiry(inq.id);
-                            }
-                          }}
-                          className="p-2 rounded-md bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
-                          title="Delete inquiry"
-                          aria-label={`Delete inquiry from ${inq.name}`}
+                          onClick={() =>
+                            setExpandedAuditIds((prev) => ({
+                              ...prev,
+                              [booking.id]: !prev[booking.id],
+                            }))
+                          }
+                          className="text-xs font-bold text-primary inline-flex items-center gap-1.5 cursor-pointer"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <History className="w-4 h-4" />
+                          <span>
+                            {isExpanded ? 'Hide' : 'Inspect'} Timeline ({history.length}) &amp;
+                            Resend Emails ({emailLogs.length})
+                          </span>
+                          {isExpanded ? (
+                            <ChevronUp className="w-4 h-4" />
+                          ) : (
+                            <ChevronDown className="w-4 h-4" />
+                          )}
                         </button>
+
+                        <div className="flex items-center gap-2">
+                          {status === 'completed' && (
+                            <button
+                              type="button"
+                              onClick={() => onResendReceiptEmail(booking)}
+                              className="btn-enamel-navy px-3 py-1.5 rounded-lg text-[11px] font-bold text-primary-light inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Mail className="w-3.5 h-3.5" /> Re-send FL Receipt
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setChatDrawerBookingId(booking.id)}
+                            className="btn-enamel-navy px-3 py-1.5 rounded-lg text-[11px] font-bold text-chrome-light inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" /> Thread
+                          </button>
+
+                          {confirmDeleteId === booking.id ? (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="text-xs text-text-secondary cursor-pointer"
+                              >
+                                Keep
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onDeleteBooking(booking.id);
+                                  setConfirmDeleteId(null);
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-error text-white text-xs font-bold cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(booking.id)}
+                              className="p-1.5 rounded-lg text-text-secondary hover:text-error cursor-pointer"
+                              aria-label="Delete booking record"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="p-4 bg-[#FAF8F3] rounded-lg border border-[#C8A45D]/30 text-sm text-[#1E242B] italic mb-4 leading-relaxed">
-                      "{inq.message}"
-                    </div>
+                      {/* Expanded Audit Panel */}
+                      {isExpanded && (
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2">
+                          {/* Status History */}
+                          <div className="p-4 rounded-xl bg-surface-muted/80 border border-border/70 space-y-2.5">
+                            <h4 className="text-xs font-bold uppercase tracking-wider text-secondary flex items-center gap-1.5">
+                              <History className="w-3.5 h-3.5 text-primary" /> Status History
+                            </h4>
+                            {history.length === 0 ? (
+                              <p className="text-xs text-text-secondary">
+                                Created {formatShortTimestamp(booking.createdAt)} (legacy record).
+                              </p>
+                            ) : (
+                              <ol className="space-y-2">
+                                {history.map((entry, idx) => (
+                                  <li
+                                    key={`${entry.timestamp}-${idx}`}
+                                    className="text-xs border-l-2 border-primary/50 pl-3 py-0.5"
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="font-bold text-secondary">
+                                        {entry.label}
+                                      </span>
+                                      <span className="text-[10px] font-mono text-text-secondary">
+                                        {formatShortTimestamp(entry.timestamp)}
+                                      </span>
+                                    </div>
+                                    <span className="text-[10px] uppercase tracking-wider text-primary font-semibold">
+                                      by {entry.actor}
+                                    </span>
+                                    {entry.note && (
+                                      <p className="text-[11px] text-text-secondary mt-0.5">
+                                        {entry.note}
+                                      </p>
+                                    )}
+                                  </li>
+                                ))}
+                              </ol>
+                            )}
+                          </div>
 
-                    <div className="flex justify-end pt-2 border-t border-[#C8A45D]/20">
-                      <button
-                        type="button"
-                        onClick={() => openConvertModal(inq)}
-                        className="btn-gilded-gold px-4 py-2.5 text-xs uppercase flex items-center gap-2 min-h-[42px]"
-                      >
-                        Convert to Booking (Owner Override)
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                          {/* Resend Email Delivery Log */}
+                          <div className="p-4 rounded-xl bg-[#0F131B] border border-primary/35 text-on-secondary space-y-2.5">
+                            <h4 className="text-xs font-bold uppercase tracking-wider text-primary-light flex items-center gap-1.5">
+                              <Mail className="w-3.5 h-3.5" /> Resend Transactional Email Log
+                            </h4>
+                            {emailLogs.length === 0 ? (
+                              <p className="text-xs text-chrome-light/70">
+                                No Resend deliveries recorded yet for this booking.
+                              </p>
+                            ) : (
+                              <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                                {emailLogs.map((log) => (
+                                  <div
+                                    key={log.id}
+                                    className="p-2.5 rounded-lg bg-[#161D2B] border border-primary/20 text-[11px] space-y-1"
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="font-mono font-bold text-primary-light">
+                                        {log.event}
+                                      </span>
+                                      <span
+                                        className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
+                                          log.status === 'sent'
+                                            ? 'bg-emerald-900/70 text-emerald-300 border border-emerald-500/40'
+                                            : log.status === 'simulated_dev'
+                                              ? 'bg-amber-900/70 text-amber-200 border border-amber-500/40'
+                                              : log.status === 'skipped_cooldown'
+                                                ? 'bg-slate-800 text-slate-300 border border-slate-600'
+                                                : 'bg-red-900/70 text-red-200 border border-red-500/40'
+                                        }`}
+                                      >
+                                        {log.status}
+                                      </span>
+                                    </div>
+                                    <p className="text-white/90 truncate">{log.subject}</p>
+                                    <p className="text-chrome-light/70">
+                                      To: {log.to} &bull; {formatShortTimestamp(log.timestamp)}
+                                    </p>
+                                    {log.resendMessageId && (
+                                      <p className="font-mono text-[10px] text-primary-light/80 truncate">
+                                        Resend ID: {log.resendMessageId}
+                                      </p>
+                                    )}
+                                    {log.error && (
+                                      <p className="text-red-300 text-[10px]">Error: {log.error}</p>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
               </div>
             )}
           </div>
         )}
+      </main>
 
-        {/* Tab 4: INSIGHTS & STATS */}
-        {activeTab === 'insights' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 animate-fadeIn">
-            
-            {/* Service Popularity breakdown */}
-            <div className="card-notary-gilded p-6 sm:p-7">
-              <h3 className="font-display text-lg font-bold text-[#11161F] mb-5 flex items-center gap-2">
-                <Award className="w-5 h-5 text-[#8E6B2A]" />
-                Popular Notary Acts
-              </h3>
-              
-              <div className="space-y-4 text-xs">
-                {NOTARY_SERVICES.map((srv) => {
-                  const count = getServiceCount(srv.id);
-                  const totalCount = bookings.length;
-                  const pct = totalCount > 0 ? Math.round((count / totalCount) * 100) : 0;
-                  
-                  return (
-                    <div key={srv.id} className="space-y-1.5">
-                      <div className="flex justify-between items-center">
-                        <span className="font-semibold text-[#1E242B]">{srv.name}</span>
-                        <span className="font-mono tabular-nums text-[#6E521F] font-bold">
-                          {count} ({pct}%)
-                        </span>
-                      </div>
-                      <div className="w-full h-2.5 bg-[#EFEADF] rounded-full overflow-hidden border border-[#C8A45D]/30">
-                        <div 
-                          className="h-full bg-gradient-to-r from-[#A8833E] via-[#C8A45D] to-[#EAD196] rounded-full transition-all duration-700" 
-                          style={{ width: `${pct}%` }}
-                        ></div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* General tips for Georgina */}
-            <div className="card-notary-gilded p-6 sm:p-7 space-y-4">
-              <h3 className="font-display text-lg font-bold text-[#11161F] flex items-center gap-2">
-                <MessageSquare className="w-5 h-5 text-[#8E6B2A]" />
-                Georgina's Business Notes
-              </h3>
-              
-              <div className="space-y-3.5 text-xs text-[#3A424E] leading-relaxed">
-                <div className="p-4 bg-[#FAF8F3] rounded-lg border border-[#C8A45D]/30">
-                  <span className="font-display font-bold text-[#6E521F] block mb-1">
-                    Travel Bracket Optimization
-                  </span>
-                  <p className="text-xs text-[#4A5360]">
-                    Keep travel bags stocked with seals, blank Florida acknowledgment certificates, and jurat sheets for rapid mobile dispatch across the 11–30 mile radius.
-                  </p>
-                </div>
-                
-                <div className="p-4 bg-[#FAF8F3] rounded-lg border border-[#C8A45D]/30">
-                  <span className="font-display font-bold text-[#6E521F] block mb-1">
-                    Travel Fee Adjustments
-                  </span>
-                  <p className="text-xs text-[#4A5360]">
-                    Use the Edit Fee control on any confirmed appointment card whenever an appointment requires a custom travel or notary fee adjustment.
-                  </p>
-                </div>
-
-                <div className="p-4 bg-[#FAF8F3] rounded-lg border border-[#C8A45D]/30">
-                  <span className="font-display font-bold text-[#6E521F] block mb-1">
-                    Statute Compliance Reminder
-                  </span>
-                  <p className="text-xs text-[#4A5360]">
-                    Keep your official notary journal current alongside this live-synced administrative portal for Chapter 117 audit readiness.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-          </div>
-        )}
-
-        {/* Tab 5: OWNER SECURITY SETTINGS */}
-        {activeTab === 'settings' && (
-          <div className="max-w-md mx-auto card-notary-gilded p-7 sm:p-8 space-y-6 animate-fadeIn">
-            <div>
-              <h3 className="font-display text-xl font-bold text-[#11161F] mb-1 flex items-center gap-2">
-                <Key className="w-5 h-5 text-[#8E6B2A]" />
-                Owner Account Security Settings
-              </h3>
-              <p className="text-xs sm:text-sm text-[#4A5360]">
-                Update the login username and password required to access your administrative portal.
-              </p>
-            </div>
-
-            <div className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-xs text-[#1E242B] font-semibold uppercase tracking-wider block">
-                  Portal Username
-                </label>
-                <input
-                  type="text"
-                  placeholder="Username"
-                  value={usernameInput}
-                  onChange={(e) => setUsernameInput(e.target.value)}
-                  className="input-vellum w-full py-2.5 px-3.5 text-sm font-mono min-h-[44px]"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs text-[#1E242B] font-semibold uppercase tracking-wider block">
-                  Portal Password
-                </label>
-                <input
-                  type="text"
-                  placeholder="Password"
-                  value={passwordInput}
-                  onChange={(e) => setPasswordInput(e.target.value)}
-                  className="input-vellum w-full py-2.5 px-3.5 text-sm font-mono min-h-[44px]"
-                />
-              </div>
-
-              {settingsMsg && (
-                <div className={`p-3 rounded-lg text-xs font-medium border ${
-                  settingsMsg.type === 'success' 
-                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900' 
-                    : 'bg-rose-50 border-rose-300 text-rose-900'
-                }`}>
-                  {settingsMsg.text}
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={handleSaveCredentials}
-                className="btn-gilded-gold w-full py-3 text-xs uppercase min-h-[46px]"
-              >
-                Save New Credentials
-              </button>
-            </div>
-          </div>
-        )}
-
-      </div>
-
-      {/* MODAL 1: EDIT APPOINTMENT FEE */}
-      {editingFeeBooking && (
-        <div className="fixed inset-0 z-50 bg-[#0A0D14]/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn">
-          <div className="card-notary-gilded max-w-md w-full p-6 sm:p-7 space-y-5">
-            <div className="flex justify-between items-start border-b border-[#C8A45D]/25 pb-3.5">
+      {/* ================================================================
+          MODAL: CONVERT / EDIT QUOTE & OWNER OVERRIDE
+         ================================================================ */}
+      {quoteModalTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Convert or Edit Quote"
+        >
+          <div className="card-chrome-enamel-featured rounded-2xl max-w-xl w-full p-6 sm:p-7 space-y-5 my-auto shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-border/70 pb-3">
               <div>
-                <h3 className="font-display font-bold text-[#11161F] text-lg">
-                  Edit Appointment Fee
+                <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-primary">
+                  Florida Statutory Quote Builder
+                </span>
+                <h3 className="font-slab text-xl font-bold text-secondary">
+                  {quoteModalTarget.kind === 'booking'
+                    ? `Edit Quote · #${quoteModalTarget.booking.id}`
+                    : `Convert Inquiry · ${quoteModalTarget.inquiry.name}`}
                 </h3>
-                <p className="text-xs text-[#5C6470] mt-0.5">
-                  Appointment {editingFeeBooking.id} · {editingFeeBooking.clientName}
-                </p>
               </div>
               <button
                 type="button"
-                onClick={() => setEditingFeeBooking(null)}
-                className="text-[#5C6470] hover:text-[#11161F] p-1.5 cursor-pointer"
+                onClick={() => setQuoteModalTarget(null)}
+                className="p-1.5 rounded-lg text-text-secondary hover:text-secondary cursor-pointer"
                 aria-label="Close modal"
               >
-                ✕
+                <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="space-y-4 text-xs">
-              <div className="space-y-1.5">
-                <label className="text-[#1E242B] font-semibold uppercase tracking-wider block">
-                  Notary Fee ($)
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold uppercase tracking-wider text-secondary mb-1">
+                  Florida Statutory Notarial Act (Capped by Fla. Stat. Ch. 117)
+                </label>
+                <select
+                  value={qServiceId}
+                  onChange={(e) => setQServiceId(e.target.value)}
+                  className="input-vellum w-full px-3.5 py-2.5 text-sm min-h-[44px]"
+                >
+                  {NOTARY_SERVICES.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} — ${s.fee} max
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-secondary mb-1">
+                  Act Count (${selectedQService.fee}/act)
                 </label>
                 <input
                   type="number"
-                  min="0"
-                  value={editNotaryFee}
-                  onChange={(e) => setEditNotaryFee(Number(e.target.value) || 0)}
-                  className="input-vellum w-full py-2.5 px-3.5 text-sm font-mono tabular-nums min-h-[44px]"
+                  min={1}
+                  max={50}
+                  value={qQuantity}
+                  onChange={(e) => setQQuantity(Math.max(1, Number(e.target.value) || 1))}
+                  className="input-vellum w-full px-3.5 py-2.5 text-sm font-mono min-h-[44px]"
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-[#1E242B] font-semibold uppercase tracking-wider block">
-                  Mobile Travel Fee ($)
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-secondary mb-1">
+                  Flat Mobile Travel Fee ($)
                 </label>
                 <input
                   type="number"
-                  min="0"
-                  value={editTravelFee}
-                  onChange={(e) => setEditTravelFee(Number(e.target.value) || 0)}
-                  className="input-vellum w-full py-2.5 px-3.5 text-sm font-mono tabular-nums min-h-[44px]"
+                  min={0}
+                  max={500}
+                  step="1"
+                  value={qTravelFee}
+                  onChange={(e) => setQTravelFee(e.target.value)}
+                  className="input-vellum w-full px-3.5 py-2.5 text-sm font-mono min-h-[44px]"
                 />
-                <p className="text-[11px] text-[#5C6470]">
-                  Calculated automatically by driving mileage; override here if an adjustment is needed.
-                </p>
               </div>
 
-              <div className="p-3.5 bg-[#11161F] text-[#F7F4EC] rounded-lg border border-[#C8A45D]/40 flex justify-between items-center">
-                <span className="text-[#CFD5DF] font-medium">New Total Fee:</span>
-                <span className="font-mono tabular-nums font-bold text-lg text-[#F5E2AC]">
-                  ${editNotaryFee + editTravelFee}.00
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-secondary mb-1">
+                  Appointment Date
+                </label>
+                <input
+                  type="date"
+                  value={qDate}
+                  onChange={(e) => setQDate(e.target.value)}
+                  className="input-vellum w-full px-3.5 py-2.5 text-sm font-mono min-h-[44px]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-secondary mb-1">
+                  Hourly Time Slot
+                </label>
+                <select
+                  value={qTimeSlot}
+                  onChange={(e) => setQTimeSlot(e.target.value)}
+                  className="input-vellum w-full px-3.5 py-2.5 text-sm font-mono min-h-[44px]"
+                >
+                  {ALL_TIME_SLOTS.map((slot) => (
+                    <option key={slot} value={slot}>
+                      {slot}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold uppercase tracking-wider text-secondary mb-1">
+                  Signing Address / Venue
+                </label>
+                <input
+                  type="text"
+                  value={qAddress}
+                  onChange={(e) => setQAddress(e.target.value)}
+                  placeholder="Street address, city, FL ZIP (or hospital/room)"
+                  className="input-vellum w-full px-3.5 py-2.5 text-sm min-h-[44px]"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold uppercase tracking-wider text-secondary mb-1">
+                  Note to Client (Optional — Shown in Quote Email &amp; Portal)
+                </label>
+                <input
+                  type="text"
+                  value={qNote}
+                  onChange={(e) => setQNote(e.target.value)}
+                  placeholder="e.g. Includes after-hours mobile dispatch to Winter Haven Hospital"
+                  className="input-vellum w-full px-3.5 py-2.5 text-sm min-h-[44px]"
+                />
+              </div>
+            </div>
+
+            {isSlotConflictingInModal && (
+              <div className="p-3 rounded-xl bg-warning-surface border border-warning-border text-warning text-xs flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>
+                  Heads up: <strong>{qDate} at {qTimeSlot}</strong> is currently locked by{' '}
+                  <strong>{isSlotConflictingInModal.clientName}</strong> (#
+                  {isSlotConflictingInModal.id}). Pick another hour or override intentionally.
                 </span>
               </div>
+            )}
+
+            {/* Itemized Florida Compliance Preview */}
+            <div className="card-navy-enamel rounded-xl p-4 text-on-secondary space-y-1.5 text-xs">
+              <div className="flex justify-between">
+                <span className="text-chrome-light">
+                  Statutory Notarial Act Fee ({qQuantity} &times; ${selectedQService.fee})
+                </span>
+                <span className="font-mono font-bold">${computedQNotaryFee.toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-chrome-light">
+                  Agreed Mobile Travel &amp; Convenience Fee
+                </span>
+                <span className="font-mono font-bold">${parsedQTravelFee.toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between pt-2 border-t border-primary/30 text-sm font-bold text-primary-light">
+                <span>Total Quote</span>
+                <span className="font-mono">${computedQTotal.toFixed(2)}</span>
+              </div>
             </div>
 
-            <div className="flex gap-2.5 justify-end pt-3 border-t border-[#C8A45D]/25">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <button
                 type="button"
-                onClick={() => setEditingFeeBooking(null)}
-                className="px-4 py-2.5 rounded-md bg-white border border-[#D8CEB8] text-[#3A424E] hover:bg-[#FAF8F3] text-xs font-semibold transition cursor-pointer min-h-[40px]"
+                disabled={qSubmitting}
+                onClick={() => handleQuoteModalSubmit('quote_sent')}
+                className="btn-enamel-navy py-3 px-4 rounded-xl text-xs font-bold uppercase tracking-wider text-primary-light inline-flex items-center justify-center gap-2 min-h-[48px] cursor-pointer disabled:opacity-60"
               >
-                Cancel
+                <Send className="w-4 h-4" />
+                <span>Send Quote for Approval</span>
               </button>
               <button
                 type="button"
-                onClick={handleSaveFeeEdit}
-                className="btn-gilded-gold px-5 py-2.5 text-xs uppercase min-h-[40px]"
+                disabled={qSubmitting}
+                onClick={() => handleQuoteModalSubmit('accepted')}
+                className="btn-enamel-red py-3 px-4 rounded-xl text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 min-h-[48px] cursor-pointer disabled:opacity-60"
               >
-                Save Fee
+                <ShieldCheck className="w-4 h-4" />
+                <span>Override: Force Confirm &amp; Lock</span>
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* MODAL 2: CONVERT INQUIRY TO BOOKING (OWNER OVERRIDE) */}
-      {convertingInquiry && (
-        <div className="fixed inset-0 z-50 bg-[#0A0D14]/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto animate-fadeIn">
-          <div className="card-notary-gilded max-w-lg w-full p-6 sm:p-7 my-8 space-y-4">
-            <div className="flex justify-between items-start border-b border-[#C8A45D]/25 pb-3.5">
+      {/* ================================================================
+          SLIDE-OVER LIVE CHAT DRAWER
+         ================================================================ */}
+      {drawerBooking && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Live Booking Chat Drawer"
+        >
+          <div className="w-full max-w-lg bg-[#0B0E14] border-l border-primary/40 h-full flex flex-col p-4 sm:p-5 shadow-2xl overflow-y-auto">
+            <div className="flex items-center justify-between gap-3 pb-3 mb-3 border-b border-primary/30">
               <div>
-                <h3 className="font-display font-bold text-[#11161F] text-lg">
-                  Convert Inquiry to Booking
+                <h3 className="font-slab text-lg font-bold text-primary-light">
+                  {drawerBooking.clientName}
                 </h3>
-                <p className="text-xs text-[#5C6470] mt-0.5">
-                  Owner override: approve any time, date, & custom travel fee.
+                <p className="text-xs text-chrome-light">
+                  #{drawerBooking.id} &bull; {drawerBooking.date} at {drawerBooking.timeSlot}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setConvertingInquiry(null)}
-                className="text-[#5C6470] hover:text-[#11161F] p-1.5 cursor-pointer"
-                aria-label="Close modal"
+                onClick={() => setChatDrawerBookingId(null)}
+                className="p-2 rounded-lg bg-[#161D2B] text-chrome-light hover:text-primary-light cursor-pointer"
+                aria-label="Close chat drawer"
               >
-                ✕
+                <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="space-y-3.5 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-[#1E242B] font-semibold">Client Name</label>
-                  <input
-                    type="text"
-                    value={convName}
-                    onChange={(e) => setConvName(e.target.value)}
-                    className="input-vellum w-full p-2.5 text-sm min-h-[42px]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[#1E242B] font-semibold">Client Phone</label>
-                  <input
-                    type="text"
-                    value={convPhone}
-                    onChange={(e) => setConvPhone(e.target.value)}
-                    className="input-vellum w-full p-2.5 text-sm font-mono min-h-[42px]"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[#1E242B] font-semibold">Client Email</label>
-                <input
-                  type="email"
-                  value={convEmail}
-                  onChange={(e) => setConvEmail(e.target.value)}
-                  className="input-vellum w-full p-2.5 text-sm min-h-[42px]"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-[#1E242B] font-semibold">Notary Act</label>
-                  <select
-                    value={convServiceId}
-                    onChange={(e) => setConvServiceId(e.target.value)}
-                    className="input-vellum w-full p-2.5 text-sm min-h-[42px]"
-                  >
-                    {NOTARY_SERVICES.map(s => (
-                      <option key={s.id} value={s.id}>{s.name} (${s.fee})</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[#1E242B] font-semibold">Quantity / Seals</label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={convQuantity}
-                    onChange={(e) => setConvQuantity(Number(e.target.value) || 1)}
-                    className="input-vellum w-full p-2.5 text-sm font-mono tabular-nums min-h-[42px]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-[#1E242B] font-semibold">Date (Owner Override)</label>
-                  <input
-                    type="date"
-                    value={convDate}
-                    onChange={(e) => setConvDate(e.target.value)}
-                    className="input-vellum w-full p-2.5 text-sm font-mono min-h-[42px]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[#1E242B] font-semibold">Time Slot (Owner Override)</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 2:00 PM"
-                    value={convTimeSlot}
-                    onChange={(e) => setConvTimeSlot(e.target.value)}
-                    className="input-vellum w-full p-2.5 text-sm font-mono min-h-[42px]"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[#1E242B] font-semibold">Signing Location / Address</label>
-                <input
-                  type="text"
-                  placeholder="Full street address"
-                  value={convAddress}
-                  onChange={(e) => setConvAddress(e.target.value)}
-                  className="input-vellum w-full p-2.5 text-sm min-h-[42px]"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-[#1E242B] font-semibold">Notary Fee ($)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={convNotaryFee}
-                    onChange={(e) => setConvNotaryFee(Number(e.target.value) || 0)}
-                    className="input-vellum w-full p-2.5 text-sm font-mono tabular-nums min-h-[42px]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[#1E242B] font-semibold">Agreed Travel Fee ($)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={convTravelFee}
-                    onChange={(e) => setConvTravelFee(Number(e.target.value) || 0)}
-                    className="input-vellum w-full p-2.5 text-sm font-mono tabular-nums min-h-[42px]"
-                  />
-                </div>
-              </div>
-
-              <div className="p-3.5 bg-[#11161F] text-[#F7F4EC] rounded-lg border border-[#C8A45D]/40 flex justify-between items-center">
-                <span className="text-[#CFD5DF] font-medium">Confirmed Total Revenue:</span>
-                <span className="font-mono tabular-nums font-bold text-lg text-[#F5E2AC]">
-                  ${convNotaryFee + convTravelFee}.00
-                </span>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[#1E242B] font-semibold">Notes / Client Request</label>
-                <textarea
-                  rows={2}
-                  value={convNotes}
-                  onChange={(e) => setConvNotes(e.target.value)}
-                  className="input-vellum w-full p-2.5 text-xs"
-                />
-              </div>
-            </div>
-
-            <div className="flex gap-2.5 justify-end pt-3 border-t border-[#C8A45D]/25">
-              <button
-                type="button"
-                onClick={() => setConvertingInquiry(null)}
-                className="px-4 py-2.5 rounded-md bg-white border border-[#D8CEB8] text-[#3A424E] hover:bg-[#FAF8F3] text-xs font-semibold transition cursor-pointer min-h-[42px]"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmConvertInquiry}
-                className="btn-gilded-gold px-5 py-2.5 text-xs uppercase flex items-center gap-1.5 min-h-[42px]"
-              >
-                Confirm & Create Booking
-              </button>
-            </div>
+            <BookingChatPanel
+              booking={drawerBooking}
+              viewerRole="owner"
+              senderName="Georgina (NotarEez)"
+              onSendMessage={onSendChatMessage}
+              onMarkRead={onMarkChatRead}
+            />
           </div>
         </div>
       )}
 
-    </section>
+      {/* ================================================================
+          MODAL: OWNER SECURITY SETTINGS
+         ================================================================ */}
+      {showSecurityModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Owner Security Settings"
+        >
+          <form
+            onSubmit={handleSaveCredentials}
+            className="card-chrome-enamel-featured rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-border/70 pb-3">
+              <div className="flex items-center gap-2">
+                <Shield className="w-5 h-5 text-primary" />
+                <h3 className="font-slab text-lg font-bold text-secondary">
+                  Owner Portal Credentials
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSecurityModal(false)}
+                className="p-1.5 text-text-secondary hover:text-secondary cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {secFeedback && (
+              <div
+                className={`p-3 rounded-xl text-xs font-semibold border ${
+                  secFeedback.type === 'success'
+                    ? 'bg-success-surface text-success border-success-border'
+                    : 'bg-error-surface text-error border-error-border'
+                }`}
+              >
+                {secFeedback.text}
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold uppercase text-secondary mb-1">
+                  Username
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={secUsername}
+                  onChange={(e) => setSecUsername(e.target.value)}
+                  className="input-vellum w-full px-3.5 py-2.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase text-secondary mb-1">
+                  Current Password *
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={secCurrentPass}
+                  onChange={(e) => setSecCurrentPass(e.target.value)}
+                  className="input-vellum w-full px-3.5 py-2.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase text-secondary mb-1">
+                  New Password (Optional)
+                </label>
+                <input
+                  type="password"
+                  value={secNewPass}
+                  onChange={(e) => setSecNewPass(e.target.value)}
+                  className="input-vellum w-full px-3.5 py-2.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase text-secondary mb-1">
+                  Confirm New Password
+                </label>
+                <input
+                  type="password"
+                  value={secConfirmPass}
+                  onChange={(e) => setSecConfirmPass(e.target.value)}
+                  className="input-vellum w-full px-3.5 py-2.5 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowSecurityModal(false)}
+                className="px-4 py-2 rounded-xl text-xs font-bold border border-border cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="submit"
+                className="btn-enamel-red px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider cursor-pointer"
+              >
+                Save Credentials
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
   );
 }
