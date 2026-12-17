@@ -567,7 +567,7 @@ export function HomeTab({
       </section>
 
       {/* ==================== 2B. LOAN SIGNING & REAL ESTATE CLOSINGS (NNA CERTIFIED) ==================== */}
-      <section id="loan-signings" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-14 sm:pb-16 scroll-mt-20">
+      <section id="loan-signings" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-14 sm:pb-16 scroll-mt-24">
         <div className="card-chrome-enamel-featured rounded-2xl overflow-hidden">
           <div className="navy-enamel-bar px-6 sm:px-8 py-4 border-b-2 border-primary flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
@@ -683,7 +683,7 @@ export function HomeTab({
       </section>
 
       {/* ==================== 3. HOW IT WORKS / WHY CHOOSE NOTAREEZ ==================== */}
-      <section id="why-choose-us" className="hero-bg text-on-secondary scroll-mt-20">
+      <section id="why-choose-us" className="hero-bg text-on-secondary scroll-mt-24">
         <div className="chrome-divider" />
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-16">
           <div className="max-w-2xl mb-10">
@@ -739,7 +739,7 @@ export function HomeTab({
       {/* ==================== 4. WE COME TO YOU — MOBILE SIGNING VENUES ==================== */}
       <section
         id="current-specials"
-        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-16 scroll-mt-20"
+        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-16 scroll-mt-24"
       >
         <div className="mb-8">
           <p className="font-condensed text-xs sm:text-sm font-bold uppercase tracking-[0.16em] text-primary">

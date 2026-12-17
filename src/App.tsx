@@ -51,6 +51,7 @@ import OwnerPortal, { type QuoteModalSubmission } from './components/OwnerPortal
 import OwnerLoginScreen from './components/OwnerLoginScreen';
 import { IntroVideoOverlay } from './components/IntroVideoOverlay';
 import LoanSigningQuoteModal from './components/LoanSigningQuoteModal';
+import { IzzyChatbot } from './components/IzzyChatbot';
 import {
   dispatchBookingEmail,
   dispatchInquiryEmail,
@@ -1955,18 +1956,24 @@ export default function App() {
       if (tab === 'home' && options?.section && options.section !== 'overview') {
         const targetId =
           options.section === 'why-choose-us'
-            ? 'home-why-choose-us'
+            ? 'why-choose-us'
             : options.section === 'loan-signings'
               ? 'loan-signings'
-              : 'home-current-specials';
-        window.setTimeout(() => {
+              : 'current-specials';
+
+        let attempts = 0;
+        const tryScroll = () => {
           const el = document.getElementById(targetId);
           if (el) {
             el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          } else if (attempts < 6) {
+            attempts += 1;
+            window.setTimeout(tryScroll, 50);
           } else {
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }
-        }, 60);
+        };
+        window.requestAnimationFrame(tryScroll);
       } else {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
@@ -2277,6 +2284,8 @@ export default function App() {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
       />
+
+      <IzzyChatbot onNavigate={handleNavigate} />
 
       {toastOverlay}
     </div>

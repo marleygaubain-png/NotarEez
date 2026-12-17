@@ -1,5 +1,4 @@
 import React from 'react';
-import qrCodeImage from '../assets/images/contact_qrcode_exact_1785623808709.jpg';
 
 export default function ContactQRCode() {
   return (
@@ -9,10 +8,9 @@ export default function ContactQRCode() {
       
       <div className="w-full relative overflow-hidden rounded-lg border border-[#C8A45D]/35 shadow-md">
         <img 
-          src={qrCodeImage}
-          alt="Georgina Aubain QR Code Contact Card"
-          className="w-full h-auto object-cover"
-          referrerPolicy="no-referrer"
+          src="/assets/aistudio/G_Notary_Photo_72515b5f.jpg"
+          alt="Georgina Aubain — NotarEez Commissioned Mobile Notary Public"
+          className="w-full h-auto object-cover object-top"
         />
       </div>
 

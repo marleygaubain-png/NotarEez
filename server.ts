@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { calculateTravelFeeFromMiles, type TripFeeCalculation } from './src/utils/tripFeeCalculator.ts';
 import { handleSendEmailRequest } from './api/lib/resendEmailEngine.ts';
+import { handleIzzyChatRequest } from './api/lib/izzyChatEngine.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -62,7 +63,20 @@ function setCachedTrip(key: string, payload: CachedTripEntry['payload']) {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '32kb' }));
+  app.use(express.json({ limit: '64kb' }));
+
+  app.post('/api/izzy-chat', async (req, res) => {
+    try {
+      const { httpStatus, body } = await handleIzzyChatRequest(req.body);
+      res.status(httpStatus).json(body);
+    } catch (err) {
+      console.error('Unhandled /api/izzy-chat error:', err);
+      res.status(500).json({
+        ok: false,
+        error: 'Internal assistant error.',
+      });
+    }
+  });
 
   app.post('/api/send-email', async (req, res) => {
     try {
