@@ -214,7 +214,7 @@ export default function OwnerPortal({
                 Georgina's Business Portal
               </h2>
               <p className="text-xs sm:text-sm text-[#C6CCD6] mt-1">
-                Manage appointments, 24-hour availability, negotiated fees, and client inquiries in real time.
+                Manage appointments, 24-hour availability, travel fees, and client inquiries in real time.
               </p>
             </div>
 
@@ -304,7 +304,7 @@ export default function OwnerPortal({
                 ${travelFeesTotal}.00
               </span>
               <span className="text-[11px] text-[#9BA4B2] mt-1 block">
-                Negotiated & bracketed travel
+                Mileage-based &amp; bracketed travel
               </span>
             </div>
 
@@ -486,7 +486,7 @@ export default function OwnerPortal({
                             type="button"
                             onClick={() => openFeeEditModal(b)}
                             className="px-3 py-1.5 bg-[#FAF4E6] hover:bg-[#F2E6C8] border border-[#C8A45D]/60 rounded-md text-xs text-[#6E521F] font-semibold transition flex items-center gap-1 cursor-pointer min-h-[36px]"
-                            title="Edit / Negotiate Travel Fee"
+                            title="Edit Travel & Notary Fee"
                           >
                             <DollarSign className="w-3.5 h-3.5" /> Edit Fee
                           </button>
@@ -861,10 +861,10 @@ export default function OwnerPortal({
                 
                 <div className="p-4 bg-[#FAF8F3] rounded-lg border border-[#C8A45D]/30">
                   <span className="font-display font-bold text-[#6E521F] block mb-1">
-                    Negotiated Travel Fee Records
+                    Travel Fee Adjustments
                   </span>
                   <p className="text-xs text-[#4A5360]">
-                    Use the Edit Fee control on any confirmed appointment card to update agreed-upon mobile travel fees so revenue totals remain accurate.
+                    Use the Edit Fee control on any confirmed appointment card whenever an appointment requires a custom travel or notary fee adjustment.
                   </p>
                 </div>
 
@@ -945,14 +945,14 @@ export default function OwnerPortal({
 
       </div>
 
-      {/* MODAL 1: EDIT / NEGOTIATE TRAVEL FEE */}
+      {/* MODAL 1: EDIT APPOINTMENT FEE */}
       {editingFeeBooking && (
         <div className="fixed inset-0 z-50 bg-[#0A0D14]/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn">
           <div className="card-notary-gilded max-w-md w-full p-6 sm:p-7 space-y-5">
             <div className="flex justify-between items-start border-b border-[#C8A45D]/25 pb-3.5">
               <div>
                 <h3 className="font-display font-bold text-[#11161F] text-lg">
-                  Edit / Negotiate Fee
+                  Edit Appointment Fee
                 </h3>
                 <p className="text-xs text-[#5C6470] mt-0.5">
                   Appointment {editingFeeBooking.id} · {editingFeeBooking.clientName}
@@ -984,7 +984,7 @@ export default function OwnerPortal({
 
               <div className="space-y-1.5">
                 <label className="text-[#1E242B] font-semibold uppercase tracking-wider block">
-                  Negotiated Travel Fee ($)
+                  Mobile Travel Fee ($)
                 </label>
                 <input
                   type="number"
@@ -994,7 +994,7 @@ export default function OwnerPortal({
                   className="input-vellum w-full py-2.5 px-3.5 text-sm font-mono tabular-nums min-h-[44px]"
                 />
                 <p className="text-[11px] text-[#5C6470]">
-                  Travel fees are negotiated and agreed upon in advance with the client.
+                  Calculated automatically by driving mileage; override here if an adjustment is needed.
                 </p>
               </div>
 

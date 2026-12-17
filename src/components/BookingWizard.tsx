@@ -4,9 +4,11 @@ import type { BookingPrefill } from '../config/siteConfig';
 import { 
   Calendar as CalendarIcon, Clock, MapPin, User, Mail, Phone, 
   ChevronRight, ChevronLeft, CheckCircle2, AlertCircle, 
-  ShieldCheck, Calculator, Building, Landmark, FileText, Info
+  ShieldCheck, Calculator, Building, Landmark, FileText, Info,
+  Navigation, Loader2
 } from 'lucide-react';
 import ContactQRCode from './ContactQRCode';
+import { fetchTripDistanceQuote, type TripDistanceResponse } from '../services/tripDistanceService';
 
 interface BookingWizardProps {
   onBookingCreated: (booking: Booking) => void;
@@ -51,6 +53,11 @@ export default function BookingWizard({
   // Step 5: Success State
   const [createdBooking, setCreatedBooking] = useState<Booking | null>(null);
 
+  // Live driving mileage calculation state (Step 2)
+  const [calculatingTrip, setCalculatingTrip] = useState(false);
+  const [tripCalcError, setTripCalcError] = useState<string | null>(null);
+  const [tripCalcResult, setTripCalcResult] = useState<TripDistanceResponse | null>(null);
+
   // Sync quick-schedule / package / saved-profile prefill into wizard state
   useEffect(() => {
     if (!initialPrefill) return;
@@ -63,14 +70,47 @@ export default function BookingWizard({
     if (initialPrefill.city !== undefined) setCity(initialPrefill.city);
     if (initialPrefill.zipCode !== undefined) setZipCode(initialPrefill.zipCode);
     if (initialPrefill.distanceBracketId) setDistanceBracketId(initialPrefill.distanceBracketId);
+    if (typeof initialPrefill.customDistanceMiles === 'number' && initialPrefill.customDistanceMiles >= 41) {
+      setCustomDistanceMiles(initialPrefill.customDistanceMiles);
+    }
     if (initialPrefill.clientName !== undefined) setClientName(initialPrefill.clientName);
     if (initialPrefill.clientEmail !== undefined) setClientEmail(initialPrefill.clientEmail);
     if (initialPrefill.clientPhone !== undefined) setClientPhone(initialPrefill.clientPhone);
     if (initialPrefill.additionalNotes !== undefined) setAdditionalNotes(initialPrefill.additionalNotes);
     setCreatedBooking(null);
+    setTripCalcResult(null);
+    setTripCalcError(null);
     setStep(1);
     onClearPrefill?.();
   }, [initialPrefill, onClearPrefill]);
+
+  const handleCalculateExactTrip = async () => {
+    const parts = [streetAddress.trim(), city.trim(), zipCode.trim() ? `FL ${zipCode.trim()}` : 'FL'].filter(Boolean);
+    if (!streetAddress.trim() && !city.trim() && !zipCode.trim()) {
+      setTripCalcError('Please enter your street address, city, or ZIP code first.');
+      return;
+    }
+
+    setCalculatingTrip(true);
+    setTripCalcError(null);
+    try {
+      const quote = await fetchTripDistanceQuote(parts.join(', '));
+      setTripCalcResult(quote);
+      setDistanceBracketId(quote.calculation.bracket.id);
+      if (quote.calculation.bracket.id === 'over_40') {
+        setCustomDistanceMiles(quote.calculation.billedMiles);
+      }
+    } catch (err) {
+      setTripCalcResult(null);
+      setTripCalcError(
+        err instanceof Error
+          ? err.message
+          : 'Could not calculate driving distance right now. Please select a distance bracket manually below.',
+      );
+    } finally {
+      setCalculatingTrip(false);
+    }
+  };
 
   // Weekly Work Schedule checks for Instant Booking vs Forced Inquiry
   const getDayOfWeek = (dateStr: string) => {
@@ -256,10 +296,6 @@ export default function BookingWizard({
       setStep(5);
     } else {
       const bookingId = 'BK-' + Math.floor(100000 + Math.random() * 900000);
-      
-      // Exact starting address of Georgina (hidden from customer facing views but used internally for reference and tracking calculations)
-      const secretStartAddress = "2406 taloncrest ct, eagle lake fl";
-      void secretStartAddress;
 
       const newBooking: Booking = {
         id: bookingId,
@@ -535,15 +571,81 @@ export default function BookingWizard({
                       />
                     </div>
                   </div>
+
+                  {/* Live Distance & Travel Fee Calculator Action */}
+                  <div className="pt-1 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-[#FAF4E6] border border-[#C8A45D]/50">
+                      <div className="text-xs text-[#3A424E]">
+                        <span className="font-bold text-[#6E521F] block">
+                          Auto-Calculate Mileage &amp; Travel Fee
+                        </span>
+                        <span>
+                          Calculates exact driving mileage from our private Eagle Lake dispatch hub and selects your matching fee tier automatically.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={calculatingTrip || (!streetAddress.trim() && !city.trim() && !zipCode.trim())}
+                        onClick={handleCalculateExactTrip}
+                        className="btn-enamel-navy px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider text-primary-light inline-flex items-center justify-center gap-2 shrink-0 min-h-[42px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                      >
+                        {calculatingTrip ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>Calculating...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Navigation className="w-4 h-4" />
+                            <span>Calculate Mileage &amp; Fee</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    {tripCalcError && (
+                      <div className="p-3 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#B91C1C] flex items-start gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span>{tripCalcError}</span>
+                      </div>
+                    )}
+
+                    {tripCalcResult && (
+                      <div className="p-4 rounded-xl bg-[#11161F] border border-[#C8A45D]/50 text-[#F7F4EC] flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fadeIn">
+                        <div className="space-y-0.5">
+                          <span className="text-[11px] uppercase tracking-wider font-bold text-[#F5E2AC] block">
+                            Calculated Driving Distance &amp; Fee
+                          </span>
+                          <p className="text-xs text-[#CFD5DF]">
+                            <strong className="text-white font-mono text-sm">
+                              {tripCalcResult.calculation.distanceMiles.toFixed(1)} miles
+                            </strong>
+                            {tripCalcResult.calculation.durationLabel
+                              ? ` (~${tripCalcResult.calculation.durationLabel} drive)`
+                              : ''}{' '}
+                            · {tripCalcResult.calculation.rateBreakdown}
+                          </p>
+                        </div>
+                        <div className="text-left sm:text-right shrink-0">
+                          <span className="text-[10px] uppercase tracking-wider text-[#B8C0CC] block">
+                            Matched Travel Fee
+                          </span>
+                          <span className="font-mono font-bold text-lg text-[#F5E2AC] tabular-nums">
+                            ${tripCalcResult.calculation.travelFee.toFixed(2)}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* Distance bracket calculator selection */}
                 <div className="space-y-3 pt-2">
                   <label className="block text-xs font-bold uppercase tracking-[0.14em] text-[#755928]">
-                    2. Approximate Travel Distance Bracket (From Eagle Lake, FL - Subject to Change)
+                    2. Travel Distance Tier (Calculated Automatically From Eagle Lake, FL)
                   </label>
                   <p className="text-xs text-[#5C6470]">
-                    Our travel rates are organized by distance tiers to keep estimates clear and transparent.
+                    Use the mileage calculator above to match your exact driving distance automatically, or select your tier below.
                   </p>
                   
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
@@ -580,8 +682,8 @@ export default function BookingWizard({
                         <input 
                            type="range" 
                            min="41" 
-                           max="120" 
-                           value={customDistanceMiles}
+                           max="200" 
+                           value={Math.min(200, Math.max(41, customDistanceMiles))}
                            onChange={(e) => setCustomDistanceMiles(parseInt(e.target.value))}
                            className="w-full accent-[#A8833E] bg-[#E5DEC9] rounded-lg h-2 cursor-pointer"
                         />
@@ -590,21 +692,10 @@ export default function BookingWizard({
                         </span>
                       </div>
                       <p className="text-xs text-[#4A5360] mt-2">
-                        Calculated at $60.00 base for up to 40 miles, plus $1.00 for every additional mile (Total: ${60 + (customDistanceMiles - 40)}).
+                        Calculated at $60.00 base for up to 40 miles, plus $1.00 for every additional mile (Total: ${60 + Math.max(0, customDistanceMiles - 40)}).
                       </p>
                     </div>
                   )}
-                </div>
-
-                {/* Info Note */}
-                <div className="p-4 bg-[#FAF8F3] rounded-lg border border-[#C8A45D]/40 text-xs text-[#3A424E] flex flex-col gap-1.5">
-                  <div className="flex items-center gap-2 text-[#6E521F] font-display font-bold uppercase tracking-wider">
-                    <AlertCircle className="w-4 h-4 text-[#8E6B2A] shrink-0" />
-                    <span>Negotiable Travel Fee Info</span>
-                  </div>
-                  <p className="leading-relaxed text-xs text-[#4A5360]">
-                    Travel fees are <span className="text-[#6E521F] font-semibold">negotiable and will be agreed upon prior to finalized booking</span>. Because Georgina is a mobile notary, the exact fee depends on where she is located at that moment in time relative to your location. You will receive a follow-up communication via <span className="text-[#11161F] font-semibold">text message</span> about the travel fee if it applies.
-                  </p>
                 </div>
               </div>
             )}
@@ -899,16 +990,6 @@ export default function BookingWizard({
                   </ul>
                 </div>
 
-                {/* Travel Fee Disclaimer Callout */}
-                <div className="p-4 bg-[#FAF4E6] rounded-lg border border-[#C8A45D]/50 space-y-1.5">
-                  <h4 className="text-xs font-display font-bold text-[#6E521F] flex items-center gap-1.5 uppercase tracking-wider">
-                    <Info className="w-4 h-4 text-[#8E6B2A]" /> Travel Fee Agreement Communication
-                  </h4>
-                  <p className="text-xs text-[#3A424E] leading-relaxed">
-                    By submitting this request, you acknowledge that <strong className="text-[#6E521F]">travel fees are negotiable and will be agreed upon prior to finalized booking</strong>. You will receive a follow-up communication via <strong className="text-[#11161F]">text message</strong> about the travel fee if it applies.
-                  </p>
-                </div>
-
                 {/* Away/Mobile Forced Inquiry Warning */}
                 {isForcedInquiry && (
                   <div className="p-4 bg-[#FFF8E6] rounded-lg border border-[#B08B42] space-y-1.5">
@@ -990,7 +1071,7 @@ export default function BookingWizard({
                       Receipt ID: {createdBooking ? createdBooking.id : 'BK-INSTANT'}
                     </p>
                     <p className="text-sm text-[#4A5360] mt-2 max-w-md mx-auto leading-relaxed">
-                      Your appointment has been registered with <strong>Georgina Aubain</strong>. You will receive a follow-up communication via <strong className="text-[#6E521F]">text message</strong> shortly to agree on and finalize the travel fee details prior to booking finalization.
+                      Your appointment has been registered with <strong>Georgina Aubain</strong>. Your itemized Florida statutory and mileage-based travel summary is ready below.
                     </p>
                   </div>
                 )}

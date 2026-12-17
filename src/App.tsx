@@ -473,13 +473,13 @@ export default function App() {
     addNotification({
       bookingId: newBooking.id,
       title: `Booking Confirmed (${newBooking.id})`,
-      message: `${newBooking.date} at ${newBooking.timeSlot} · Est. $${newBooking.estimatedTotal.toFixed(2)}. Georgina will text to finalize travel.`,
+      message: `${newBooking.date} at ${newBooking.timeSlot} · Total $${newBooking.estimatedTotal.toFixed(2)} (includes calculated travel fee).`,
       type: 'booking',
     });
     setLiveBanner({
       bookingId: newBooking.id,
       title: `Appointment ${newBooking.id} Confirmed`,
-      sub: `${newBooking.date} at ${newBooking.timeSlot} · Watch for a follow-up text from Georgina`,
+      sub: `${newBooking.date} at ${newBooking.timeSlot} · Total $${newBooking.estimatedTotal.toFixed(2)}`,
     });
     pushToast(`Appointment ${newBooking.id} confirmed!`, 'success');
 

@@ -35,7 +35,7 @@ export function FaqTab({ onNavigate }: FaqTabProps) {
           </h2>
           <div className="divider-art-deco max-w-xs mx-auto my-4" />
           <p className="text-chrome-light text-sm sm:text-base max-w-2xl mx-auto leading-relaxed">
-            Clear answers on Florida Chapter 117 statutory fees, negotiable mobile travel rates,
+            Clear answers on Florida Chapter 117 statutory fees, mileage-based mobile travel rates,
             valid signer IDs, and hospital or after-hours appointments.
           </p>
         </div>

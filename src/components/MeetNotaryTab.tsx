@@ -130,7 +130,7 @@ export function MeetNotaryTab({ onNavigate }: MeetNotaryTabProps) {
                   'Acknowledgments, Jurats, Oaths & Certified Copies ($10/act)',
                   'Authorized Marriage Ceremony Solemnization ($30/ceremony)',
                   'Home, Office, Hospital Bedside & Nursing Home Visits',
-                  'Negotiable Travel Fees Agreed Upfront via Text',
+                  'Automatic Mileage-Based Travel Fees Calculated Upfront',
                 ].map((item) => (
                   <div
                     key={item}

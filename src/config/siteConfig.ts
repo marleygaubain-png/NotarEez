@@ -110,6 +110,7 @@ export interface BookingPrefill {
   city?: string;
   zipCode?: string;
   distanceBracketId?: string;
+  customDistanceMiles?: number;
   clientName?: string;
   clientEmail?: string;
   clientPhone?: string;
@@ -148,7 +149,7 @@ export const siteConfig = {
       'We come directly to your home, corporate office, hospital bedside, or nursing home with patience, care, and respect—following Chapter 117 of the Florida Statutes on every single signature.',
     ],
     statuteNotice:
-      'Notary public services are performed in accordance with Chapter 117 of the Florida Statutes. Travel fees are negotiable and agreed upon prior to finalized booking.',
+      'Notary public services are performed in accordance with Chapter 117 of the Florida Statutes. Mobile travel fees are calculated automatically by driving mileage from our Eagle Lake, FL dispatch area.',
     attribution: {
       enabled: true,
       prefixText: 'Crafted by',
@@ -209,7 +210,7 @@ export const siteConfig = {
   seo: {
     title: 'NotarEez Signing Services | Central Florida Mobile Notary',
     description:
-      'Professional mobile notary services in Central Florida by Georgina Aubain, featuring Florida Chapter 117 statutory rates, negotiable travel fees, and online appointment booking.',
+      'Professional mobile notary services in Central Florida by Georgina Aubain, featuring Florida Chapter 117 statutory rates, automatic mileage-based travel fee calculation, and online appointment booking.',
     ogTitle: 'NotarEez Signing Services | Central Florida Mobile Notary',
     ogDescription:
       'Sealing Your Most Important Moments with Care and Confidence. Mobile notary services at your home, office, hospital, or nursing home across Central Florida.',
@@ -260,11 +261,11 @@ export const siteConfig = {
         'Acknowledgments, Jurats, Oaths & Certified Copies ($10 per statutory act)',
         'Direct mobile arrival at your Home, Corporate Office, or Custom Location',
         'Thorough identity verification & Chapter 117 Florida Statutes compliance',
-        'Negotiable mobile travel fee starting at $25 (confirmed by text prior to booking)',
+        'Automatic distance-based mobile travel fee starting at $25 (0–10 miles)',
         'Same-day, evening, and weekend appointments available upon request',
       ],
       footnote:
-        'Statutory notarial fee is $10 per act per Florida Statutes Chapter 117. Mobile travel fees are separate, negotiable, and agreed upon before finalized booking.',
+        'Statutory notarial fee is $10 per act per Florida Statutes Chapter 117. Mobile travel fees are calculated separately by driving mileage from our Eagle Lake, FL dispatch area.',
     },
     {
       id: 'hospital-nursing-care',
@@ -303,7 +304,7 @@ export const siteConfig = {
         'Mobile ceremonies at homes, parks, venues, courtyards, or private gatherings',
         'Careful verification and completion of your official Florida Marriage License',
         'Prompt guidance for returning your executed license to the County Clerk',
-        'Negotiable mobile travel fee based on your ceremony location in Central Florida',
+        'Automatic distance-based mobile travel fee calculated for your Central Florida ceremony venue',
       ],
       footnote:
         'Couples must obtain a valid Florida Marriage License from a Clerk of Court prior to the ceremony date.',
@@ -345,7 +346,7 @@ export const siteConfig = {
         number: '04',
         title: 'Transparent Statutory Fees',
         description:
-          'Standard Florida Chapter 117 rates ($10 per act / $30 marriage) plus negotiable mobile travel fees agreed upon in advance via text.',
+          'Standard Florida Chapter 117 rates ($10 per act / $30 marriage) plus automatic mileage-based mobile travel fees calculated upfront.',
         icon: 'scale',
       },
     ] as HowItWorksStepConfig[],
@@ -353,12 +354,12 @@ export const siteConfig = {
       {
         question: 'How are NotarEez fees calculated under Florida law?',
         answer:
-          'NotarEez follows Chapter 117 of the Florida Statutes: $10 per notarial act (Acknowledgment, Jurat, Oath/Affirmation, or Certified Copy) and $30 for solemnizing a marriage. Mobile travel and convenience fees are charged separately starting at $25 (0–10 miles) and are negotiable and agreed upon prior to finalized booking.',
+          'NotarEez follows Chapter 117 of the Florida Statutes: $10 per notarial act (Acknowledgment, Jurat, Oath/Affirmation, or Certified Copy) and $30 for solemnizing a marriage. Mobile travel fees are calculated separately based on driving mileage starting at $25 (0–10 miles).',
       },
       {
-        question: 'How do negotiable mobile travel fees work?',
+        question: 'How are mobile travel fees calculated?',
         answer:
-          "Travel estimates are based on round-trip distance from Eagle Lake, FL (which is subject to change depending on Georgina's location at that moment in time). Brackets start at $25 (0–10 mi), $40 (11–20 mi), $50 (21–30 mi), $60 (31–40 mi), and $60 + $1/mi over 40 miles. You will receive a follow-up text message to confirm and agree on the exact travel fee before your appointment is finalized.",
+          'Mobile travel fees are calculated automatically from driving mileage based on our Eagle Lake, FL dispatch area: $25 (0–10 mi), $40 (11–20 mi), $50 (21–30 mi), $60 (31–40 mi), and $60 + $1/mi for trips over 40 miles. Enter your address in the calculator or during booking to see your exact mileage and fee instantly.',
       },
       {
         question: 'What identification do signers need to bring?',
@@ -391,17 +392,17 @@ export const siteConfig = {
   serviceArea: {
     publicRegionSummary: 'Central Florida & Surrounding Communities',
     publicRegionLabel: 'Central Florida Mobile Dispatch',
-    hubLabel: 'Eagle Lake, FL (Subject to Live Location)',
+    hubLabel: 'Eagle Lake, FL',
     hubCity: 'Eagle Lake',
     hubState: 'FL',
     travelDisclaimer:
-      "Based on round-trip distance from starting point in Eagle Lake, FL (subject to change depending on Georgina's location at that moment in time). Travel fees are negotiable and agreed upon prior to finalized booking via follow-up text message.",
+      'Mobile travel fees are calculated automatically by driving mileage from our Eagle Lake, FL dispatch area using our published distance brackets ($25 up to 10 mi, $40 for 11–20 mi, $50 for 21–30 mi, $60 for 31–40 mi, and $60 + $1/mi over 40 mi).',
     regions: [
       {
         title: 'Eagle Lake & Polk Core Hub',
-        rangeLabel: '0–10 Mi · Est. $25',
+        rangeLabel: '0–10 Mi · $25 Tier',
         estimatedBracketId: 'under_10',
-        estimatedTravelLabel: '$25 (Negotiable)',
+        estimatedTravelLabel: '$25 Flat Tier',
         cities: [
           'Eagle Lake',
           'Winter Haven',
@@ -413,9 +414,9 @@ export const siteConfig = {
       },
       {
         title: 'Greater Lakeland & East Polk',
-        rangeLabel: '11–20 Mi · Est. $40',
+        rangeLabel: '11–20 Mi · $40 Tier',
         estimatedBracketId: '11_to_20',
-        estimatedTravelLabel: '$40 (Negotiable)',
+        estimatedTravelLabel: '$40 Flat Tier',
         cities: [
           'Lakeland',
           'Haines City',
@@ -427,9 +428,9 @@ export const siteConfig = {
       },
       {
         title: 'Kissimmee & South Orlando Corridor',
-        rangeLabel: '21–40 Mi · Est. $50–$60',
+        rangeLabel: '21–40 Mi · $50–$60 Tier',
         estimatedBracketId: '21_to_30',
-        estimatedTravelLabel: '$50–$60 (Negotiable)',
+        estimatedTravelLabel: '$50–$60 Tier',
         cities: [
           'Kissimmee',
           'Celebration',
@@ -443,7 +444,7 @@ export const siteConfig = {
         title: 'Orlando, Winter Park & Extended Central FL',
         rangeLabel: '41+ Mi · $60 + $1/mi',
         estimatedBracketId: 'over_40',
-        estimatedTravelLabel: '$60 + $1/mi (Negotiable)',
+        estimatedTravelLabel: '$60 + $1/mi',
         cities: [
           'Orlando',
           'Winter Park',
@@ -453,7 +454,7 @@ export const siteConfig = {
           'Maitland',
         ],
         outsideNote:
-          'Need a mobile notary outside these listed cities? Submit your exact Central Florida address in Book Online or send an inquiry—Georgina confirms negotiable travel fees via text before finalizing.',
+          'Need a mobile notary outside these listed cities? Enter your exact Central Florida address in the mileage calculator above or during booking to calculate your distance and travel fee automatically.',
       },
     ] as ServiceAreaRegionConfig[],
   },

@@ -14,6 +14,7 @@ import {
   type BookingPrefill,
   type CustomerTabKey,
 } from '../config/siteConfig';
+import { TripDistanceCalculator } from './TripDistanceCalculator';
 
 interface ServiceAreaTabProps {
   onBookWithArea: (prefill: BookingPrefill) => void;
@@ -70,7 +71,7 @@ export function ServiceAreaTab({ onBookWithArea, onNavigate }: ServiceAreaTabPro
                   Mobile Travel Distance Brackets
                 </h3>
                 <p className="text-xs text-chrome-light">
-                  Estimated round-trip distance from Eagle Lake, FL (Subject to live location)
+                  Calculated automatically by driving mileage from our Eagle Lake, FL dispatch area
                 </p>
               </div>
             </div>
@@ -105,6 +106,9 @@ export function ServiceAreaTab({ onBookWithArea, onNavigate }: ServiceAreaTabPro
             <p>{serviceArea.travelDisclaimer}</p>
           </div>
         </div>
+
+        {/* Live Driving Mileage & Travel Fee Calculator */}
+        <TripDistanceCalculator onBookWithQuote={onBookWithArea} />
 
         {/* City Search Bar */}
         <div className="card-chrome-enamel rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -205,8 +209,9 @@ export function ServiceAreaTab({ onBookWithArea, onNavigate }: ServiceAreaTabPro
               Don’t See Your City Listed?
             </h3>
             <p className="text-sm text-text-secondary mt-1 leading-relaxed">
-              Georgina travels throughout Polk, Osceola, Orange, Seminole, and Lake counties. Call,
-              text, or send an inquiry for a quick negotiable travel quote.
+              Georgina travels throughout Polk, Osceola, Orange, Seminole, and Lake counties. Enter
+              your exact address in the mileage calculator above or reach out directly with any
+              special scheduling questions.
             </p>
           </div>
           <div className="flex flex-wrap gap-3 shrink-0">

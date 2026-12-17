@@ -1,7 +1,24 @@
 import React, { useState } from 'react';
-import { ArrowRight, Calculator, CheckCircle2, Info, Milestone, Scale } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowRight,
+  Calculator,
+  CheckCircle2,
+  Clock,
+  Info,
+  Loader2,
+  MapPin,
+  Milestone,
+  Navigation,
+  Scale,
+} from 'lucide-react';
 import { siteConfig, type BookingPrefill, type CustomerTabKey } from '../config/siteConfig';
 import { NOTARY_SERVICES, TRAVEL_BRACKETS } from '../types';
+import {
+  fetchTripDistanceQuote,
+  type TripDistanceResponse,
+} from '../services/tripDistanceService';
+import { parseAddressParts } from '../utils/tripFeeCalculator';
 
 interface PackagesTabProps {
   onSelectService: (prefill: BookingPrefill) => void;
@@ -9,11 +26,15 @@ interface PackagesTabProps {
 }
 
 export function PackagesTab({ onSelectService, onSwitchTab }: PackagesTabProps) {
-  // Interactive Instant Fee Estimator state (preserved 100% from NotarEez ServiceFees)
+  // Interactive Instant Fee Estimator state (preserved 100% from NotarEez ServiceFees + live trip mileage lookup)
   const [selectedService, setSelectedService] = useState(NOTARY_SERVICES[0].id);
   const [quantity, setQuantity] = useState(1);
   const [selectedDistance, setSelectedDistance] = useState('under_10');
   const [customMiles, setCustomMiles] = useState(45);
+  const [destinationAddress, setDestinationAddress] = useState('');
+  const [tripLoading, setTripLoading] = useState(false);
+  const [tripError, setTripError] = useState<string | null>(null);
+  const [tripQuote, setTripQuote] = useState<TripDistanceResponse | null>(null);
 
   const serviceObj = NOTARY_SERVICES.find((s) => s.id === selectedService) || NOTARY_SERVICES[0];
   const notaryFee = serviceObj.fee * quantity;
@@ -22,6 +43,33 @@ export function PackagesTab({ onSelectService, onSwitchTab }: PackagesTabProps) 
   const travelFee =
     bracket.id === 'over_40' ? 60 + Math.max(0, customMiles - 40) * 1.0 : bracket.fee;
   const totalFee = notaryFee + travelFee;
+
+  const handleCalculateAddressTrip = async () => {
+    const trimmed = destinationAddress.trim();
+    if (!trimmed) {
+      setTripError('Enter a destination address, city, or ZIP code first.');
+      return;
+    }
+    setTripLoading(true);
+    setTripError(null);
+    try {
+      const quote = await fetchTripDistanceQuote(trimmed);
+      setTripQuote(quote);
+      setSelectedDistance(quote.calculation.bracket.id);
+      if (quote.calculation.bracket.id === 'over_40') {
+        setCustomMiles(quote.calculation.billedMiles);
+      }
+    } catch (err) {
+      setTripQuote(null);
+      setTripError(
+        err instanceof Error
+          ? err.message
+          : 'Could not calculate mileage right now. You can still choose a bracket below.',
+      );
+    } finally {
+      setTripLoading(false);
+    }
+  };
 
   return (
     <section
@@ -38,8 +86,8 @@ export function PackagesTab({ onSelectService, onSwitchTab }: PackagesTabProps) 
         </h2>
         <p className="text-text-secondary mt-3 text-base leading-relaxed">
           NotarEez Signing Services charges standard Florida statutory rates ($10 per notarial act /
-          $30 marriage solemnization) paired with transparent, negotiable mobile travel convenience
-          fees confirmed in advance via text.
+          $30 marriage solemnization) paired with upfront, mileage-based mobile travel fees
+          calculated automatically from your address.
         </p>
       </div>
 
@@ -47,12 +95,11 @@ export function PackagesTab({ onSelectService, onSwitchTab }: PackagesTabProps) 
       <div className="card-navy-enamel text-on-secondary rounded-2xl p-6 mb-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="max-w-3xl">
           <h3 className="font-slab text-base sm:text-lg font-bold text-primary-light">
-            How Statutory Fees &amp; Negotiable Travel Fees Work
+            How Statutory Fees &amp; Mileage-Based Travel Fees Work
           </h3>
           <p className="text-xs sm:text-sm text-chrome-light mt-1 leading-relaxed">
-            Pick your notarial act below, estimate your round-trip distance from Eagle Lake, FL, and
-            submit your preferred time. Travel fees are negotiable and agreed upon prior to finalized
-            booking via direct follow-up text from Georgina.
+            Pick your notarial act below, enter your destination address to calculate exact driving
+            mileage and travel tier automatically, and book your preferred appointment window online.
           </p>
         </div>
         <button
@@ -287,6 +334,74 @@ export function PackagesTab({ onSelectService, onSwitchTab }: PackagesTabProps) 
                 </div>
               </div>
 
+              {/* Live Address Mileage Lookup */}
+              <div className="p-3.5 rounded-xl enamel-recessed border border-border-theme space-y-2.5">
+                <label className="block text-text-primary text-xs font-semibold uppercase tracking-wider">
+                  Calculate Exact Mileage by Address
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="relative flex-1">
+                    <MapPin
+                      className="w-4 h-4 text-primary absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="text"
+                      value={destinationAddress}
+                      onChange={(e) => {
+                        setDestinationAddress(e.target.value);
+                        if (tripError) setTripError(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleCalculateAddressTrip();
+                        }
+                      }}
+                      placeholder="Street, City, FL or ZIP"
+                      className="input-vellum w-full pl-9 pr-3 py-2 text-xs sm:text-sm min-h-[42px]"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={tripLoading || !destinationAddress.trim()}
+                    onClick={handleCalculateAddressTrip}
+                    className="btn-enamel-navy px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider text-primary-light inline-flex items-center justify-center gap-1.5 min-h-[42px] shrink-0 cursor-pointer disabled:opacity-50"
+                  >
+                    {tripLoading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Navigation className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    <span>{tripLoading ? 'Checking...' : 'Calculate'}</span>
+                  </button>
+                </div>
+
+                {tripError && (
+                  <p className="text-xs text-error flex items-start gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>{tripError}</span>
+                  </p>
+                )}
+
+                {tripQuote && (
+                  <div className="p-2.5 rounded-lg bg-secondary text-on-secondary text-xs flex flex-wrap items-center justify-between gap-2 border border-primary/40">
+                    <span className="font-mono font-bold text-primary-light">
+                      {tripQuote.calculation.distanceMiles.toFixed(1)} mi
+                      {tripQuote.calculation.durationLabel
+                        ? ` · ~${tripQuote.calculation.durationLabel}`
+                        : ''}
+                    </span>
+                    <span className="text-chrome-light">
+                      Matched:{' '}
+                      <strong className="text-on-secondary">
+                        {tripQuote.calculation.bracket.milesRange} (${tripQuote.calculation.travelFee})
+                      </strong>
+                    </span>
+                  </div>
+                )}
+              </div>
+
               <div className="space-y-3 pt-1">
                 <div>
                   <label className="block text-text-primary text-xs mb-1.5 font-semibold uppercase tracking-wider">
@@ -294,7 +409,10 @@ export function PackagesTab({ onSelectService, onSwitchTab }: PackagesTabProps) 
                   </label>
                   <select
                     value={selectedDistance}
-                    onChange={(e) => setSelectedDistance(e.target.value)}
+                    onChange={(e) => {
+                      setSelectedDistance(e.target.value);
+                      setTripQuote(null);
+                    }}
                     className="input-vellum w-full px-3.5 py-2.5 text-sm font-medium min-h-[44px]"
                   >
                     {TRAVEL_BRACKETS.map((b) => (
@@ -314,8 +432,8 @@ export function PackagesTab({ onSelectService, onSwitchTab }: PackagesTabProps) 
                       <input
                         type="range"
                         min="41"
-                        max="120"
-                        value={customMiles}
+                        max="200"
+                        value={Math.min(200, Math.max(41, customMiles))}
                         onChange={(e) => setCustomMiles(parseInt(e.target.value, 10))}
                         className="w-full accent-primary bg-border-theme rounded-lg h-2 cursor-pointer"
                       />
@@ -338,7 +456,16 @@ export function PackagesTab({ onSelectService, onSwitchTab }: PackagesTabProps) 
                   </span>
                 </div>
                 <div className="flex justify-between text-xs text-text-secondary">
-                  <span>Mobile Travel Fee:</span>
+                  <span className="flex items-center gap-1.5">
+                    Mobile Travel Fee
+                    {tripQuote && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-mono text-primary">
+                        <Clock className="w-3 h-3" aria-hidden="true" />
+                        {tripQuote.calculation.distanceMiles.toFixed(1)} mi
+                      </span>
+                    )}
+                    :
+                  </span>
                   <span className="font-mono tabular-nums font-semibold text-text-primary">
                     ${travelFee}
                   </span>
@@ -355,14 +482,24 @@ export function PackagesTab({ onSelectService, onSwitchTab }: PackagesTabProps) 
 
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  const addrParts = tripQuote
+                    ? parseAddressParts(tripQuote.destination)
+                    : destinationAddress.trim()
+                      ? parseAddressParts(destinationAddress)
+                      : null;
                   onSelectService({
                     serviceId: selectedService,
                     quantity,
                     distanceBracketId: selectedDistance,
-                  })
-                }
-                className="btn-enamel-red w-full py-3.5 text-xs uppercase rounded-xl min-h-[46px] mt-2"
+                    customDistanceMiles:
+                      selectedDistance === 'over_40' ? customMiles : undefined,
+                    streetAddress: addrParts?.streetAddress,
+                    city: addrParts?.city,
+                    zipCode: addrParts?.zipCode,
+                  });
+                }}
+                className="btn-enamel-red w-full py-3.5 text-xs uppercase rounded-xl min-h-[46px] mt-2 cursor-pointer"
               >
                 Book This Estimate Now
               </button>

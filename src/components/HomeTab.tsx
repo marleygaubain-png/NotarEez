@@ -472,7 +472,7 @@ export function HomeTab({
             <div>
               <div className="bg-surface-muted text-text-primary px-5 py-3 flex items-center justify-between border-b border-border-theme">
                 <span className="font-condensed text-[11px] font-bold uppercase tracking-[0.12em] text-primary">
-                  Negotiable Dispatch
+                  Distance-Based Dispatch
                 </span>
                 <Milestone className="w-4 h-4 text-primary" aria-hidden="true" />
               </div>
@@ -489,8 +489,8 @@ export function HomeTab({
                   </span>
                 </div>
                 <p className="text-xs text-text-secondary leading-relaxed">
-                  Round-trip estimates from Eagle Lake, FL (subject to Georgina&apos;s live
-                  location). Always negotiable and agreed upon by text before finalizing.
+                  Automatically calculated by driving mileage from our Eagle Lake, FL dispatch area
+                  using clear, upfront distance tiers.
                 </p>
               </div>
             </div>
