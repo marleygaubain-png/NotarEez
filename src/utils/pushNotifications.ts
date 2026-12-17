@@ -54,8 +54,8 @@ export function sendWebsitePushNotification(params: {
     const notif = new window.Notification(params.title, {
       body: params.body,
       tag: params.tag,
-      icon: '/assets/aistudio/Gemini_Generated_Image_1eecddad95dd2b62_f33fd82c.png',
-      badge: '/assets/aistudio/Gemini_Generated_Image_1eecddad95dd2b62_f33fd82c.png',
+      icon: '/assets/aistudio/Gemini_Generated_Image_31206dcef46f09dd_f66a6dd5.png',
+      badge: '/assets/aistudio/Gemini_Generated_Image_31206dcef46f09dd_f66a6dd5.png',
     });
     if (params.onClick) {
       notif.onclick = () => {

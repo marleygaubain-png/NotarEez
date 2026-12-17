@@ -129,7 +129,7 @@ export const siteConfig = {
     serviceNoun: 'mobile notarization',
     serviceNounPlural: 'mobile notarizations',
     logoUrl: '/assets/aistudio/Gemini_Generated_Image_1eecddad95dd2b62_f33fd82c.png',
-    faviconUrl: '/assets/aistudio/Gemini_Generated_Image_1eecddad95dd2b62_f33fd82c.png',
+    faviconUrl: '/assets/aistudio/Gemini_Generated_Image_31206dcef46f09dd_f66a6dd5.png',
     introVideoUrl: '/assets/aistudio/gemini_generated_video_434f7ed6_946eb1f4.mp4',
     enableIntroVideo: true,
     phoneDisplay: '407-864-0625',
