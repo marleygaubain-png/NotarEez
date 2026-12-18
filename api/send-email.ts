@@ -1,4 +1,4 @@
-import { handleSendEmailRequest } from './lib/resendEmailEngine';
+import { handleSendEmailRequest } from './lib/resendEmailEngine.js';
 
 interface VercelLikeRequest {
   method?: string;

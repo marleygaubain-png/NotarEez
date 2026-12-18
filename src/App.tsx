@@ -46,6 +46,8 @@ import { AppointmentsTab } from './components/AppointmentsTab';
 import { ServiceAreaTab } from './components/ServiceAreaTab';
 import { MeetNotaryTab } from './components/MeetNotaryTab';
 import { FaqTab } from './components/FaqTab';
+import { PrivacyPolicyPage } from './components/PrivacyPolicyPage';
+import { TermsOfServicePage } from './components/TermsOfServicePage';
 import { TestimonialsTab, type ReviewDraftInput } from './components/TestimonialsTab';
 import ContactSection from './components/ContactSection';
 import OwnerPortal, { type QuoteModalSubmission } from './components/OwnerPortal';
@@ -134,6 +136,20 @@ const isOwnerHash = () => {
     .replace(/^#\/?/, '')
     .split(/[/?#]/)[0];
   return normalized === 'owner';
+};
+
+const getLegalRouteTab = (): 'privacy' | 'terms' | null => {
+  if (typeof window === 'undefined') return null;
+  const cleanPath = window.location.pathname.toLowerCase().replace(/\/+$/, '');
+  if (cleanPath === '/privacy') return 'privacy';
+  if (cleanPath === '/terms') return 'terms';
+  const cleanHash = window.location.hash
+    .toLowerCase()
+    .replace(/^#\/?/, '')
+    .split(/[/?#]/)[0];
+  if (cleanHash === 'privacy') return 'privacy';
+  if (cleanHash === 'terms') return 'terms';
+  return null;
 };
 
 /** Recursively strips `undefined` keys so Firestore setDoc/updateDoc never rejects optional fields */
@@ -250,7 +266,9 @@ export default function App() {
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  const [activeTab, setActiveTab] = useState<CustomerTabKey>('home');
+  const [activeTab, setActiveTab] = useState<CustomerTabKey>(
+    () => getLegalRouteTab() || 'home'
+  );
   const [accountSubTab, setAccountSubTab] = useState<AccountSubTabIntent>('appointments');
   const [bookingPrefill, setBookingPrefill] = useState<BookingPrefill | null>(null);
   const [highlightBookingId, setHighlightBookingId] = useState<string | null>(null);
@@ -406,7 +424,14 @@ export default function App() {
   // Apply dynamic white-label gold-obsidian CSS variables and document metadata
   useEffect(() => {
     applySiteThemeAndMetadata(isOwnerRoute);
-  }, [isOwnerRoute]);
+    if (!isOwnerRoute) {
+      if (activeTab === 'privacy') {
+        document.title = `Privacy Policy | ${siteConfig.brand.fullName}`;
+      } else if (activeTab === 'terms') {
+        document.title = `Terms of Service | ${siteConfig.brand.fullName}`;
+      }
+    }
+  }, [isOwnerRoute, activeTab]);
 
   // Listen for URL hash & query deep-links (/#owner, /?booking=BK-...#appointments, /#testimonials, /#book)
   useEffect(() => {
@@ -422,6 +447,7 @@ export default function App() {
       const params = new URLSearchParams(window.location.search);
       const deepBookingId = params.get('booking')?.trim();
       const rawHash = window.location.hash.toLowerCase().replace(/^#\/?/, '');
+      const legalPathTab = getLegalRouteTab();
 
       if (deepBookingId) {
         setHighlightBookingId(deepBookingId);
@@ -437,6 +463,8 @@ export default function App() {
           }
           return next;
         });
+      } else if (legalPathTab) {
+        setActiveTab(legalPathTab);
       } else if (rawHash === 'appointments') {
         setAccountSubTab('appointments');
         setActiveTab('appointments');
@@ -447,6 +475,8 @@ export default function App() {
         setActiveTab('testimonials');
       } else if (rawHash === 'book' || rawHash === 'book-now') {
         setActiveTab('book-now');
+      } else if (window.location.pathname === '/' && !rawHash) {
+        setActiveTab((prev) => (prev === 'privacy' || prev === 'terms' ? 'home' : prev));
       }
     };
 
@@ -1980,6 +2010,20 @@ export default function App() {
   const handleNavigate = useCallback(
     (tab: CustomerTabKey, options?: NavigateOptions) => {
       setActiveTab(tab);
+      if (typeof window !== 'undefined') {
+        const cleanPath = window.location.pathname.toLowerCase().replace(/\/+$/, '');
+        if (tab === 'privacy' && cleanPath !== '/privacy') {
+          window.history.pushState(null, '', '/privacy');
+        } else if (tab === 'terms' && cleanPath !== '/terms') {
+          window.history.pushState(null, '', '/terms');
+        } else if (
+          tab !== 'privacy' &&
+          tab !== 'terms' &&
+          (cleanPath === '/privacy' || cleanPath === '/terms')
+        ) {
+          window.history.pushState(null, '', '/');
+        }
+      }
       if (options?.accountIntent) {
         setAccountSubTab(options.accountIntent);
       }
@@ -2309,6 +2353,14 @@ export default function App() {
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
           />
+        )}
+
+        {activeTab === 'privacy' && (
+          <PrivacyPolicyPage onNavigate={(tab) => handleNavigate(tab)} />
+        )}
+
+        {activeTab === 'terms' && (
+          <TermsOfServicePage onNavigate={(tab) => handleNavigate(tab)} />
         )}
       </main>
 

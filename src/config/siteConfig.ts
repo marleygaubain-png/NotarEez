@@ -9,7 +9,9 @@ export type CustomerTabKey =
   | 'meet-notary'
   | 'faq'
   | 'testimonials'
-  | 'contact';
+  | 'contact'
+  | 'privacy'
+  | 'terms';
 
 export type StepIconKey =
   | 'calendar'

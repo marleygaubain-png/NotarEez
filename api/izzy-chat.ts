@@ -1,4 +1,4 @@
-import { handleIzzyChatRequest } from './lib/izzyChatEngine';
+import { handleIzzyChatRequest } from './lib/izzyChatEngine.js';
 
 interface VercelLikeRequest {
   method?: string;

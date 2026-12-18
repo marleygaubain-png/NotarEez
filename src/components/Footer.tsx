@@ -155,12 +155,39 @@ export function Footer({ onNavigate }: FooterProps) {
           </div>
         </div>
 
-        {/* Bottom Copyright Bar */}
+        {/* Bottom Copyright & Legal Links Bar */}
         <div className="mt-10 pt-6 border-t border-primary/25 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-chrome-light">
-          <p>
-            © {new Date().getFullYear()} {brand.fullName}. All Rights Reserved.
-          </p>
-          <p className="text-[11px] text-chrome-light/80">
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-4 gap-y-1">
+            <p>
+              © {new Date().getFullYear()} {brand.fullName}. All Rights Reserved.
+            </p>
+            <span className="hidden sm:inline text-primary/40" aria-hidden="true">
+              |
+            </span>
+            <nav aria-label="Legal" className="flex items-center gap-4">
+              <a
+                href="/privacy"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onNavigate('privacy');
+                }}
+                className="text-chrome-light hover:text-primary-light underline-offset-4 hover:underline transition-colors font-medium whitespace-nowrap"
+              >
+                Privacy Policy
+              </a>
+              <a
+                href="/terms"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onNavigate('terms');
+                }}
+                className="text-chrome-light hover:text-primary-light underline-offset-4 hover:underline transition-colors font-medium whitespace-nowrap"
+              >
+                Terms of Service
+              </a>
+            </nav>
+          </div>
+          <p className="text-[11px] text-chrome-light/80 text-center sm:text-right">
             Owned &amp; Operated by {brand.leadNotaryName} · NNA Certified Notary Signing Agent · Central Florida
           </p>
         </div>
